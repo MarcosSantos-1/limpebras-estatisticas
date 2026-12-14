@@ -1,8 +1,8 @@
 # No painel do Netlify: Base directory vazio e Package directory = apps/web.
+# API_URL precisa ser cadastrada no painel: variáveis deste arquivo não chegam às funções em execução.
 [build]
   command = "pnpm --filter @limpebras/web build"
   publish = "apps/web/.next"
 
 [build.environment]
   NODE_VERSION = "24"
-  API_URL = "https://limpebras-estatistica-api.fly.dev"
