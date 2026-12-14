@@ -1,0 +1,19 @@
+app = "limpebras-estatistica"
+primary_region = "gru"
+
+[build]
+  dockerfile = "apps/web/Dockerfile"
+
+[env]
+  API_URL = "https://limpebras-estatistica-api.fly.dev"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

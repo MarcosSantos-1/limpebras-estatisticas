@@ -1,0 +1,7 @@
+{
+  "name": "@limpebras/domain",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": { "build": "tsc -p .", "test": "tsx --test src/*.test.ts" }
+}

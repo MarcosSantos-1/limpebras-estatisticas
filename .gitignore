@@ -1,0 +1,18 @@
+# Protótipo com dados reais de funcionários: nunca versionar (LGPD)
+/index.html
+
+node_modules/
+.next/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+
+.env
+.env.*
+!.env.example
+
+*.log
+.claude/settings.local.json
+.neon
+.claude/
+acessos-iniciais.csv

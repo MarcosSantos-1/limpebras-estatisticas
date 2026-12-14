@@ -1,0 +1,451 @@
+"use client";
+
+import {
+  type Perfil, DSEM_L, ROT_PERFIL, addDias, buscaCasa, casosConsecutivos, competencias, cmpPessoa, colab, colabsLote, consultaGer, coordResp, diaSemana, fichaDe, fmtEm, fmtL, lotesEnc, lotesFiscal, nomeU, presencaPorLote, resumoDias, situacaoLote, statusDia,
+} from "@limpebras/domain";
+import { useMemo, useState } from "react";
+import { Abas, Aviso, BuscaPessoa, Button, Cartao, Cod, Data, Escolha, Etiqueta, Filtros, Indicadores, Marca, Tabela, Texto, Titulo, abrirJanela, campoMotivo } from "@/components/ui";
+import { agir, atualizar, avisar, pedir } from "@/lib/loja";
+import { ir } from "@/lib/rota";
+import { ListaDias } from "./campo";
+import { type Tela, compAtual, mudar, opcoesComp, opcoesLote, opcoesUsuarios } from "./comum";
+
+export function PainelRH(t: Tela) {
+  const { st, u, hoje } = t;
+  const comp = compAtual(hoje);
+  const linhas = useMemo(() => st.lotes.map((L) => ({ L, r: resumoDias(st, L, comp, hoje), s: statusDia(st, L.id, hoje, hoje) })).sort((a, b) => a.L.id.localeCompare(b.L.id)), [st]);
+  const enviaram = linhas.filter((x) => ["ENVIADA", "AGUARDANDO_RH", "FINALIZADA"].includes(x.s)).length;
+  const aguard = linhas.reduce((n, x) => n + x.r.aguardRH, 0);
+  const dev = linhas.reduce((n, x) => n + x.r.dev, 0);
+  const abertos = useMemo(() => casosConsecutivos(st).filter((c) => fichaDe(st, c.key).status !== "FINALIZADO").length, [st]);
+  const rr = st.reemb.filter((r) => r.status === "AGUARDANDO_RH" || r.status === "EM_ANALISE_RH").length;
+  const tentativas = st.audit.filter((a) => a.acao.startsWith("Tentativa de lançamento")).length;
+  const semLote = st.colab.filter((c) => c.ativo && !c.lote).length;
+  const pres = presencaPorLote(st, comp, hoje);
+  const notifs = st.notif.filter((n) => n.para === u.mat).slice(-5).reverse();
+  return (
+    <>
+      <Titulo sub={`Competência ${opcoesComp(hoje)[0]!.rotulo} · visão de todos os lotes`} acao={<Button onPress={() => ir("r-aprovar")}>Ir para aprovações</Button>}>Painel do RH</Titulo>
+      <Indicadores itens={[["Lotes", st.lotes.length], ["Colaboradores ativos", st.colab.filter((c) => c.ativo).length], ["Lotes que enviaram hoje", `${enviaram} / ${st.lotes.length}`], ["Aguardando RH", aguard, aguard > 0], ["Devolvidas", dev], ["Tentativas em férias", tentativas, tentativas > 0], ["Acompanhamentos abertos", abertos, abertos > 0], ["Reembolsos com o RH", rr, rr > 0]]} />
+      {semLote > 0 && (
+        <Aviso tom="alerta">{semLote} colaboradores ativos estão sem lote e não entram na estatística. <button className="underline" onClick={() => ir("r-colab", { lote: "sem" })}>Ver e corrigir</button></Aviso>
+      )}
+      <Cartao titulo="Pendências por lote">
+        <Tabela
+          cab={["Lote", "Encarregado", "Orientador", "Pendentes", "Com encarregado", "Com o RH", "Devolvidas", "Finalizadas"]}
+          linhas={linhas.map(({ L, r }) => ({ key: L.id, cel: [`${L.id} ${L.nome}`, L.enc ? nomeU(st, L.enc) : "—", nomeU(st, L.fiscal), r.pend + r.rasc, r.aguardEnc, r.aguardRH, r.dev, `${r.final}/${r.total}`] }))}
+        />
+      </Cartao>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Cartao titulo="Presença por lote na competência">
+          <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">
+            {pres.sort((a, b) => a.lote.localeCompare(b.lote)).map((p) => (
+              <div key={p.lote} className="grid grid-cols-[5rem_1fr_3.5rem] items-center gap-2 text-sm">
+                <span>Lote {p.lote}</span>
+                <div className="h-2 rounded-full bg-surface-secondary"><div className="h-2 rounded-full bg-emerald-500" style={{ width: `${p.pct}%` }} /></div>
+                <span className="text-right tabular-nums">{p.pct.toFixed(1)}%</span>
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-muted">Presença = (P + LT) ÷ dias lançados, sem férias e folgas. Cálculo a ser validado pelo RH.</p>
+        </Cartao>
+        <Cartao titulo="Alertas recentes">
+          {notifs.length ? <ul className="flex flex-col gap-2 text-sm">{notifs.map((n) => <li key={n.id}>{n.txt}<p className="text-xs text-muted">{fmtEm(n.em)}</p></li>)}</ul> : <p className="text-sm text-muted">Sem alertas.</p>}
+        </Cartao>
+      </div>
+    </>
+  );
+}
+
+export function AprovacoesRH(t: Tela) {
+  const { st, hoje, rota } = t;
+  const aba = rota.p.aba || "aguard";
+  const comp = compAtual(hoje);
+  const todas = Object.values(st.est);
+  const lista = todas
+    .filter((e) => (aba === "aguard" ? e.status === "AGUARDANDO_RH" : aba === "final" ? e.status === "FINALIZADA" && e.data >= competencias(hoje).at(-1)!.ini : ["ENVIADA", "DEVOLVIDA_FISCAL", "DEVOLVIDA_RH", "REABERTA", "RASCUNHO"].includes(e.status)))
+    .sort((a, b) => a.data.localeCompare(b.data) || a.lote.localeCompare(b.lote));
+  return (
+    <>
+      <Titulo sub="Conferência final: aprove e finalize, devolva com motivo ou reabra uma estatística finalizada.">Aprovações do RH</Titulo>
+      <Abas atual={aba} onChange={(v) => mudar(rota, { aba: v })} itens={[{ id: "aguard", rotulo: `Aguardando RH (${todas.filter((e) => e.status === "AGUARDANDO_RH").length})` }, { id: "andamento", rotulo: "Em andamento" }, { id: "final", rotulo: "Finalizadas" }]} />
+      <Cartao>
+        <ListaDias key={`${aba}${comp}`} t={t} lista={lista} conferir="r-conferir" aoFinal={aba === "aguard" ? "finalizar" : undefined} />
+      </Cartao>
+    </>
+  );
+}
+
+export function Colaboradores(t: Tela) {
+  const { st, rota, ordem } = t;
+  const [q, setQ] = useState("");
+  const filtro = rota.p.lote ?? "";
+  const lista = st.colab.filter((c) => (!filtro || (filtro === "sem" ? !c.lote : c.lote === filtro)) && buscaCasa(c.mat, c.nome, q)).sort(cmpPessoa(ordem));
+  const editar = (mat: string) => {
+    const c = colab(st, mat)!;
+    abrirJanela({
+      titulo: `Editar ${c.mat} · ${c.nome}`,
+      campos: [
+        { k: "cargo", tipo: "texto", rotulo: "Cargo (conforme folha)", inicial: c.cargo },
+        { k: "lote", tipo: "escolha", rotulo: "Lote", vazio: "Sem lote", inicial: c.lote, opcoes: opcoesLote(st.lotes) },
+        { k: "ativo", tipo: "escolha", rotulo: "Situação", inicial: c.ativo ? "1" : "0", opcoes: [{ id: "1", rotulo: "Ativo" }, { id: "0", rotulo: "Inativo (mantém o histórico)" }] },
+        campoMotivo("Motivo da alteração"),
+      ],
+      ok: "Salvar alteração",
+      aoConfirmar: (v) => agir({ tipo: "colab.editar", mat, cargo: v.cargo!.trim(), lote: v.lote!, ativo: v.ativo === "1", motivo: v.motivo! }),
+    });
+  };
+  return (
+    <>
+      <Titulo sub="Cadastro mestre. Toda alteração pede motivo e fica na auditoria." acao={<Button variant="secondary" onPress={() => ir("r-import", { tipo: "colab" })}>Importar planilha</Button>}>Colaboradores</Titulo>
+      <Filtros>
+        <Texto rotulo="Buscar por nome ou matrícula" valor={q} onChange={setQ} />
+        <Escolha rotulo="Lote" vazio="Todos os lotes" valor={filtro} opcoes={[{ id: "sem", rotulo: "Sem lote" }, ...opcoesLote(st.lotes)]} onChange={(v) => mudar(rota, { lote: v })} />
+      </Filtros>
+      <Cartao titulo={`${lista.length} colaborador(es)`}>
+        <Tabela
+          key={`${q}|${filtro}`}
+          cab={["Matrícula", "Nome", "Cargo", "Lote", "Situação", ""]}
+          linhas={lista.map((c) => ({ key: c.mat, cel: [c.mat, c.nome, c.cargo, c.lote || <Etiqueta key="l" tom="alerta">sem lote</Etiqueta>, <Etiqueta key="s" tom={c.ativo ? "ok" : "neutro"}>{c.ativo ? "Ativo" : "Inativo"}</Etiqueta>, <Button key="b" size="sm" variant="tertiary" onPress={() => editar(c.mat)}>Editar</Button>] }))}
+        />
+      </Cartao>
+    </>
+  );
+}
+
+export function Lotes(t: Tela) {
+  const { st } = t;
+  const lotes = [...st.lotes].sort((a, b) => a.id.localeCompare(b.id));
+  const sem = lotes.filter((L) => !coordResp(st, L));
+  const coords = st.usuarios.filter((u) => u.perfil === "SUPERVISOR" && u.ativo);
+  const coordenador = (id?: string) => {
+    const L = lotes.find((x) => x.id === id);
+    abrirJanela({
+      titulo: L ? `Coordenador responsável do Lote ${L.id}` : "Coordenador responsável de vários lotes",
+      corpo: <p className="text-muted">As pendências abertas passam ao novo responsável; aprovações concluídas não mudam.</p>,
+      campos: [
+        ...(L ? [] : [{ k: "ids", tipo: "lista" as const, rotulo: "Lotes", opcoes: lotes.map((x) => ({ id: x.id, rotulo: `${x.id} · ${coordResp(st, x) ? nomeU(st, x.coord) : "sem responsável"}` })) }]),
+        { k: "coord", tipo: "escolha", rotulo: "Coordenador responsável", inicial: L?.coord, opcoes: opcoesUsuarios(coords) },
+        campoMotivo("Justificativa"),
+      ],
+      ok: "Aplicar",
+      aoConfirmar: (v) => agir({ tipo: "lote.coord", ids: L ? [L.id] : (v.ids ?? "").split(",").filter(Boolean), coord: v.coord!, motivo: v.motivo! }),
+    });
+  };
+  const responsaveis = (id: string) => {
+    const L = lotes.find((x) => x.id === id)!;
+    abrirJanela({
+      titulo: `Responsáveis do Lote ${L.id}`,
+      campos: [
+        { k: "fiscal", tipo: "escolha", rotulo: "Orientador", inicial: L.fiscal, opcoes: opcoesUsuarios(st.usuarios.filter((u) => u.perfil === "FISCAL" && u.ativo)) },
+        { k: "enc", tipo: "escolha", rotulo: "Encarregado", inicial: L.enc, vazio: "Sem encarregado", opcoes: opcoesUsuarios(st.usuarios.filter((u) => u.perfil === "ENCARREGADO" && u.ativo)) },
+        campoMotivo(),
+      ],
+      ok: "Salvar",
+      aoConfirmar: (v) => agir({ tipo: "lote.responsaveis", id: L.id, fiscal: v.fiscal!, enc: v.enc!, motivo: v.motivo! }),
+    });
+  };
+  return (
+    <>
+      <Titulo sub="Estatística: orientador → encarregado → RH (sem encarregado: Coordenador responsável). Reembolso: encarregado → Coordenador → RH." acao={<Button variant="secondary" onPress={() => coordenador()}>Coordenador de vários lotes</Button>}>Lotes e equipes</Titulo>
+      {sem.length > 0 && <Aviso tom="alerta">{sem.length} lote(s) sem Coordenador responsável válido ({sem.map((l) => l.id).join(", ")}). O envio fica bloqueado até o RH definir.</Aviso>}
+      <Cartao titulo={`${lotes.length} lotes`}>
+        <Tabela
+          cab={["Lote", "Nome", "Orientador", "Encarregado", "Coordenador", "Colab.", "Situação", ""]}
+          linhas={lotes.map((L) => {
+            const [tom, rot, txt] = situacaoLote(st, L);
+            return {
+              key: L.id,
+              cel: [L.id, L.nome, nomeU(st, L.fiscal), L.enc ? nomeU(st, L.enc) : <b key="e">sem encarregado</b>, coordResp(st, L) ? nomeU(st, L.coord) : <span key="c" className="text-red-600">não definido</span>, colabsLote(st, L.id).length, <Etiqueta key="s" tom={tom} titulo={txt}>{rot}</Etiqueta>, <div key="b" className="flex gap-1"><Button size="sm" variant="tertiary" onPress={() => responsaveis(L.id)}>Responsáveis</Button><Button size="sm" variant="ghost" onPress={() => coordenador(L.id)}>Coordenador</Button></div>],
+            };
+          })}
+        />
+      </Cartao>
+      <Cartao titulo="Histórico do Coordenador responsável">
+        <Tabela vazio="Nenhuma troca registrada." cab={["Quando", "Quem", "Lote", "Anterior", "Novo", "Justificativa"]} linhas={st.audit.filter((a) => a.acao === "Trocou o Coordenador responsável").reverse().map((a) => ({ key: a.id, cel: [fmtEm(a.em), nomeU(st, a.por), a.ent, a.antes, a.depois, a.just] }))} />
+      </Cartao>
+    </>
+  );
+}
+
+export function mostrarCodigo(nome: string, mat: string, codigo: string) {
+  abrirJanela({
+    titulo: "Código de ativação",
+    corpo: (
+      <>
+        <p><b>{nome}</b> (matrícula {mat})</p>
+        <p className="text-2xl font-semibold tracking-widest tabular-nums">{codigo}</p>
+        <p className="text-muted">Entregue pessoalmente. O código aparece só agora e não fica na auditoria.</p>
+      </>
+    ),
+  });
+}
+
+async function acaoUsuario(corpo: Record<string, string>) {
+  try {
+    const { status, dados } = await pedir<{ msg?: string; codigo?: string }>("usuarios", corpo);
+    const erro = status === 200 ? undefined : (dados.erro ?? "Não foi possível concluir.");
+    avisar(erro ?? dados.msg ?? "", erro ? "bad" : "ok");
+    await atualizar();
+    return { erro, codigo: dados.codigo };
+  } catch {
+    avisar("Sem conexão. Esta ação precisa de internet.", "bad");
+    return { erro: "sem rede", codigo: undefined };
+  }
+}
+
+export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?: Record<string, { ativado: boolean; tentativas: number }> }) {
+  const [q, setQ] = useState("");
+  const novo = () =>
+    abrirJanela({
+      titulo: "Novo usuário",
+      campos: [
+        { k: "mat", tipo: "texto", rotulo: "Matrícula" },
+        { k: "nome", tipo: "texto", rotulo: "Nome completo" },
+        { k: "perfil", tipo: "escolha", rotulo: "Perfil", inicial: "FISCAL", opcoes: (Object.keys(ROT_PERFIL) as Perfil[]).map((id) => ({ id, rotulo: ROT_PERFIL[id] })) },
+      ],
+      ok: "Criar usuário",
+      aoConfirmar: async (v) => {
+        const r = await acaoUsuario({ op: "novo", mat: v.mat!.trim(), nome: v.nome!, perfil: v.perfil! });
+        if (r.codigo) mostrarCodigo(v.nome!, v.mat!, r.codigo);
+        return r;
+      },
+    });
+  const comMotivo = (titulo: string, op: string, mat: string, nome: string, perigo = false) =>
+    abrirJanela({
+      titulo,
+      corpo: op === "codigo" ? <p>A senha atual deixa de valer. A pessoa usa “Primeiro acesso” com o código.</p> : undefined,
+      campos: [campoMotivo()],
+      perigo,
+      aoConfirmar: async (v) => {
+        const r = await acaoUsuario({ op, mat, motivo: v.motivo! });
+        if (r.codigo) mostrarCodigo(nome, mat, r.codigo);
+        return r;
+      },
+    });
+  return (
+    <>
+      <Titulo sub="Acesso por matrícula e senha. O primeiro acesso usa um código entregue pelo RH." acao={<Button onPress={novo}>Novo usuário</Button>}>Usuários e permissões</Titulo>
+      <Filtros><Texto rotulo="Buscar" valor={q} onChange={setQ} /></Filtros>
+      <Cartao>
+        <Tabela
+          cab={["Matrícula", "Nome", "Perfil", "Lotes", "Situação", "Último acesso", ""]}
+          linhas={st.usuarios.filter((x) => buscaCasa(x.mat, x.nome, q)).sort(cmpPessoa(ordem)).map((x) => {
+            const lotes = x.perfil === "RH" ? "Todos" : consultaGer(x) ? "Todos (consulta)" : (x.perfil === "FISCAL" ? lotesFiscal(st, x, hoje) : lotesEnc(st, x, hoje)).map((l) => l.id).join(", ") || "—";
+            const a = acessos?.[x.mat];
+            return {
+              key: x.mat,
+              cel: [
+                x.mat,
+                x.nome,
+                ROT_PERFIL[x.perfil],
+                <div key="l" className="max-w-48 text-xs">{lotes}</div>,
+                !x.ativo ? <Etiqueta key="s" tom="bad">Bloqueado</Etiqueta> : a?.ativado ? <Etiqueta key="s" tom="ok">Ativo</Etiqueta> : <Etiqueta key="s" tom="alerta">Aguardando 1º acesso</Etiqueta>,
+                x.ultimo ? fmtEm(x.ultimo) : "—",
+                <div key="b" className="flex flex-wrap gap-1">
+                  {(a?.tentativas ?? 0) >= st.config.tentativas1 && <Button size="sm" onPress={() => comMotivo(`Liberar tentativas de ${x.nome}`, "liberar", x.mat, x.nome)}>Liberar</Button>}
+                  {x.mat !== eu.mat && <Button size="sm" variant="ghost" onPress={() => comMotivo(`${x.ativo ? "Bloquear" : "Desbloquear"} ${x.nome}`, "bloquear", x.mat, x.nome, x.ativo)}>{x.ativo ? "Bloquear" : "Desbloquear"}</Button>}
+                  <Button size="sm" variant="tertiary" onPress={() => comMotivo(`Gerar código para ${x.nome}`, "codigo", x.mat, x.nome)}>Gerar código</Button>
+                </div>,
+              ],
+            };
+          })}
+        />
+      </Cartao>
+    </>
+  );
+}
+
+export function Ferias({ st, hoje, ordem }: Tela) {
+  const [mat, setMat] = useState("");
+  const [ini, setIni] = useState("");
+  const [fim, setFim] = useState("");
+  const [q, setQ] = useState("");
+  const nomes = useMemo(() => new Map(st.colab.map((c) => [c.mat, c])), [st]);
+  const lista = st.ferias
+    .map((f) => ({ f, c: nomes.get(f.mat) }))
+    .filter((x) => buscaCasa(x.f.mat, x.c?.nome ?? "", q))
+    .sort((a, b) => cmpPessoa(ordem)({ mat: a.f.mat, nome: a.c?.nome ?? "" }, { mat: b.f.mat, nome: b.c?.nome ?? "" }) || a.f.ini.localeCompare(b.f.ini));
+  return (
+    <>
+      <Titulo sub="Durante as férias o colaborador fica bloqueado na estatística (FE automática).">Férias</Titulo>
+      <Cartao titulo="Cadastrar férias">
+        <div className="grid gap-3 md:grid-cols-3">
+          <BuscaPessoa rotulo="Colaborador" pessoas={st.colab.filter((c) => c.ativo)} valor={mat} onChange={setMat} />
+          <Data rotulo="Início" valor={ini} onChange={setIni} />
+          <Data rotulo="Término (último dia)" valor={fim} onChange={setFim} />
+        </div>
+        <Button className="mt-3" isDisabled={!mat || !ini || !fim} onPress={async () => { const r = await agir({ tipo: "ferias.criar", mat, ini, fim }); if (!r.erro) { setMat(""); setIni(""); setFim(""); } }}>Cadastrar férias</Button>
+      </Cartao>
+      <Cartao titulo={`Férias cadastradas (${lista.length})`}>
+        <Filtros><Texto dica="Matrícula ou nome" valor={q} onChange={setQ} /></Filtros>
+        <Tabela
+          key={q}
+          cab={["Colaborador", "Lote", "Início", "Término", "Situação", "Cadastrado por", ""]}
+          linhas={lista.map(({ f, c }) => ({
+            key: f.id,
+            cel: [
+              `${f.mat} ${c?.nome ?? ""}`,
+              c?.lote ?? "",
+              fmtL(f.ini),
+              fmtL(f.fim),
+              <Etiqueta key="s" tom={!f.ativo ? "neutro" : hoje < f.ini ? "info" : hoje > f.fim ? "neutro" : "ok"}>{!f.ativo ? "Cancelada" : hoje < f.ini ? "Agendada" : hoje > f.fim ? "Concluída" : "Em férias"}</Etiqueta>,
+              f.por ? nomeU(st, f.por) : "",
+              f.ativo ? <Button key="b" size="sm" variant="danger-soft" onPress={() => abrirJanela({ titulo: `Cancelar férias de ${c?.nome}`, campos: [campoMotivo()], ok: "Cancelar férias", perigo: true, aoConfirmar: (v) => agir({ tipo: "ferias.cancelar", id: f.id, motivo: v.motivo! }) })}>Cancelar</Button> : "",
+            ],
+          }))}
+        />
+      </Cartao>
+    </>
+  );
+}
+
+export function Feriados({ st }: Tela) {
+  const [data, setData] = useState("");
+  const [nome, setNome] = useState("");
+  const [abr, setAbr] = useState("Nacional");
+  return (
+    <>
+      <Titulo sub="Aparecem em vermelho na estatística, junto com os domingos.">Feriados e dias especiais</Titulo>
+      <Cartao titulo="Cadastrar feriado">
+        <div className="grid gap-3 md:grid-cols-3">
+          <Data rotulo="Data" valor={data} onChange={setData} />
+          <Texto rotulo="Nome" valor={nome} onChange={setNome} dica="Aniversário da cidade" />
+          <Escolha rotulo="Abrangência" valor={abr} onChange={setAbr} opcoes={["Nacional", "Estadual", "Municipal", "Operação"].map((x) => ({ id: x, rotulo: x }))} />
+        </div>
+        <Button className="mt-3" isDisabled={!data || !nome.trim()} onPress={async () => { const r = await agir({ tipo: "feriado.criar", data, nome, abr }); if (!r.erro) { setData(""); setNome(""); } }}>Cadastrar</Button>
+      </Cartao>
+      <Cartao>
+        <Tabela
+          cab={["Data", "Dia", "Nome", "Abrangência", ""]}
+          linhas={[...st.feriados].sort((a, b) => a.data.localeCompare(b.data)).map((f) => ({ key: f.data, cel: [fmtL(f.data), DSEM_L[diaSemana(f.data)], f.nome, f.abr, <Button key="b" size="sm" variant="danger-soft" onPress={() => abrirJanela({ titulo: `Remover feriado ${fmtL(f.data)}?`, campos: [campoMotivo()], ok: "Remover", perigo: true, aoConfirmar: (v) => agir({ tipo: "feriado.remover", data: f.data, motivo: v.motivo! }) })}>Remover</Button>] }))}
+        />
+      </Cartao>
+    </>
+  );
+}
+
+export function Substitutos({ st, hoje }: Tela) {
+  const [f, setF] = useState({ titular: "", subst: "", ini: hoje, fim: addDias(hoje, 7), motivo: "" });
+  const por = (k: keyof typeof f) => (v: string) => setF((a) => ({ ...a, [k]: v }));
+  const gente = st.usuarios.filter((u) => u.perfil !== "RH").sort(cmpPessoa("nome"));
+  return (
+    <>
+      <Titulo sub="O substituto recebe somente os lotes do titular, e só durante o período.">Substitutos</Titulo>
+      <Cartao titulo="Nova substituição">
+        <div className="grid gap-3 md:grid-cols-2">
+          <Escolha rotulo="Titular" valor={f.titular} onChange={por("titular")} opcoes={opcoesUsuarios(gente.filter((u) => u.ativo))} />
+          <Escolha rotulo="Substituto" valor={f.subst} onChange={por("subst")} opcoes={opcoesUsuarios(gente)} />
+          <Data rotulo="Início" valor={f.ini} onChange={por("ini")} />
+          <Data rotulo="Fim" valor={f.fim} onChange={por("fim")} />
+          <div className="md:col-span-2"><Texto rotulo="Motivo" valor={f.motivo} onChange={por("motivo")} dica="Férias do titular" /></div>
+        </div>
+        <Button className="mt-3" isDisabled={!f.titular || !f.subst} onPress={async () => { const r = await agir({ tipo: "sub.criar", ...f }); if (!r.erro) setF((a) => ({ ...a, titular: "", subst: "", motivo: "" })); }}>Cadastrar</Button>
+      </Cartao>
+      <Cartao>
+        <Tabela
+          vazio="Nenhuma substituição cadastrada."
+          cab={["Titular", "Substituto", "Período", "Situação", "Motivo", ""]}
+          linhas={st.subs.map((s) => ({
+            key: s.id,
+            cel: [
+              nomeU(st, s.titular),
+              nomeU(st, s.subst),
+              `${fmtL(s.ini)} a ${fmtL(s.fim)}`,
+              <Etiqueta key="s" tom={!s.ativo ? "neutro" : hoje < s.ini ? "info" : hoje > s.fim ? "neutro" : "ok"}>{!s.ativo ? "Encerrada" : hoje < s.ini ? "Agendada" : hoje > s.fim ? "Expirada" : "Vigente"}</Etiqueta>,
+              s.motivo,
+              s.ativo ? <Button key="b" size="sm" variant="danger-soft" onPress={() => abrirJanela({ titulo: "Encerrar substituição?", campos: [campoMotivo()], ok: "Encerrar", perigo: true, aoConfirmar: (v) => agir({ tipo: "sub.encerrar", id: s.id, motivo: v.motivo! }) })}>Encerrar</Button> : "",
+            ],
+          }))}
+        />
+      </Cartao>
+    </>
+  );
+}
+
+export function Ocorrencias({ st }: Tela) {
+  const obs: Record<string, string> = { SU: "Motivo uma vez por sequência de dias", FE: "Automático pelo cadastro de férias", AT: "Sem nenhuma informação médica", OU: "Uso acompanhado pelo RH", LT: "Horário e justificativa obrigatórios", FJ: "Motivo obrigatório" };
+  return (
+    <>
+      <Titulo sub="As exigências valem na hora para o preenchimento, inclusive no lançamento em massa.">Tipos de situação e ocorrência</Titulo>
+      <Cartao>
+        <Tabela
+          cab={["Código", "Nome", "Exige motivo", "Exige horário", "Ativo", "Observação"]}
+          linhas={st.codigos.map((c) => {
+            const flag = (campo: "motivo" | "horario" | "ativo", travado: boolean) => <Marca key={campo} rotulo={`${c.nome}: ${campo}`} marcado={!!c[campo]} desativado={travado} onChange={(valor) => void agir({ tipo: "codigo.flag", cod: c.cod, campo, valor })} />;
+            return { key: c.cod, cel: [<Cod key="c" st={st} cod={c.cod} />, c.nome, flag("motivo", ["FJ", "LT", "SU", "OU"].includes(c.cod)), flag("horario", c.cod === "LT"), flag("ativo", !!c.automatico || c.cod === "P"), <span key="o" className="text-xs text-muted">{obs[c.cod] ?? ""}</span>] };
+          })}
+        />
+      </Cartao>
+    </>
+  );
+}
+
+export function Auditoria({ st }: Tela) {
+  const [q, setQ] = useState("");
+  const alvo = q.toLowerCase();
+  const lista = [...st.audit].reverse().filter((a) => !q || `${a.acao} ${a.ent} ${nomeU(st, a.por)} ${a.just} ${a.antes} ${a.depois}`.toLowerCase().includes(alvo));
+  return (
+    <>
+      <Titulo sub="Acessos, lançamentos, aprovações, cadastros e exportações (500 registros mais recentes). Senhas nunca aparecem.">Auditoria</Titulo>
+      <Filtros><Texto rotulo="Filtrar" valor={q} onChange={setQ} dica="férias, devolveu, 80104" /></Filtros>
+      <Cartao>
+        <Tabela key={q} cab={["Quando", "Usuário", "Ação", "Registro", "Antes", "Depois", "Justificativa"]} linhas={lista.map((a) => ({ key: a.id, cel: [fmtEm(a.em), nomeU(st, a.por), a.acao, a.ent, a.antes, a.depois, a.just] }))} />
+      </Cartao>
+    </>
+  );
+}
+
+export function Configuracao({ st }: Tela) {
+  const c = st.config;
+  return (
+    <>
+      <Titulo sub="Regras do fluxo. Alterações ficam na auditoria.">Configuração</Titulo>
+      <Cartao>
+        <Escolha rotulo="Quando o RH devolve, a estatística vai por padrão para" valor={c.devolucaoRH} onChange={(v) => void agir({ tipo: "config.alterar", devolucaoRH: v as "FISCAL" })} opcoes={[{ id: "FISCAL", rotulo: "O orientador (corrige e reenvia)" }, { id: "ENCARREGADO", rotulo: "O encarregado (decide se devolve ao orientador)" }]} />
+        <div className="mt-4">
+          <Marca rotulo="Etapa especial de aprovação" marcado={c.etapaEspecial} onChange={(v) => void agir({ tipo: "config.alterar", etapaEspecial: v })}>
+            <span className="text-sm">Etapa especial de aprovação (reservada para decisão futura; não altera o fluxo)</span>
+          </Marca>
+        </div>
+      </Cartao>
+      <Aviso>Bloqueio temporário após {c.tentativas1} e {c.tentativas2} tentativas de senha. Senhas guardadas com hash e permissões conferidas no servidor.</Aviso>
+    </>
+  );
+}
+
+export function Notificacoes(t: Tela) {
+  const { st, u } = t;
+  const l = st.notif.filter((n) => n.para === u.mat).reverse();
+  const abrir = (id: string, key: string) => {
+    void agir({ tipo: "notif.ler", id }, true);
+    const e = st.est[key];
+    if (!e) return;
+    if (u.perfil === "RH") return ir("r-conferir", { k: key });
+    if (consultaGer(u)) return ir("s-conferir", { k: key });
+    const fiscal = lotesFiscal(st, u, t.hoje).some((x) => x.id === e.lote);
+    const enc = lotesEnc(st, u, t.hoje).some((x) => x.id === e.lote);
+    if (fiscal && (["RASCUNHO", "DEVOLVIDA_FISCAL", "REABERTA"].includes(e.status) || !enc)) return ir("f-preencher", { lote: e.lote, d: e.data });
+    if (enc) return ir("e-conferir", { k: key });
+    avisar("Você não tem mais acesso a este lote.", "bad");
+  };
+  return (
+    <>
+      <Titulo acao={l.some((n) => !n.lida) && <Button variant="secondary" onPress={() => void agir({ tipo: "notif.ler" }, true)}>Marcar todas como lidas</Button>}>Notificações</Titulo>
+      <Cartao>
+        {l.length ? (
+          <ul className="flex flex-col gap-1">
+            {l.map((n) => (
+              <li key={n.id} className={`flex items-center justify-between gap-3 rounded-2xl p-3 text-sm ${n.lida ? "" : "bg-sky-50"}`}>
+                <div><p className={n.lida ? "" : "font-medium"}>{n.txt}</p><p className="text-xs text-muted">{fmtEm(n.em)}</p></div>
+                {n.key && <Button size="sm" variant="tertiary" onPress={() => abrir(n.id, n.key!)}>Abrir</Button>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted">Sem notificações.</p>
+        )}
+      </Cartao>
+    </>
+  );
+}
