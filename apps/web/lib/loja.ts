@@ -81,14 +81,24 @@ async function comPendentes(foto: Foto) {
 let base: Foto | null = null;
 let enviando: Promise<void> | null = null;
 let emVoo = -1;
+// Pedido de envio feito enquanto outro estava em andamento: confere a fila de novo antes de encerrar.
+let deNovo = false;
 
 export function sincronizar(): Promise<void> {
-  return (enviando ??= (async () => {
+  if (enviando) {
+    deNovo = true;
+    return enviando;
+  }
+  return (enviando = (async () => {
     try {
       for (;;) {
+        deNovo = false;
         if (!base || !navigator.onLine) return;
         const proximo = (await db.fila.where("mat").equals(base.eu).sortBy("seq")).find((e) => !e.erro);
-        if (!proximo) return;
+        if (!proximo) {
+          if (deNovo) continue;
+          return;
+        }
         emVoo = proximo.seq!;
         const { status, dados } = await pedir("acao", { id: proximo.id, acao: proximo.acao });
         if (status === 401) return;

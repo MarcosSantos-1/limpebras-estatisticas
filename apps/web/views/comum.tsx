@@ -49,13 +49,14 @@ export function BlocoAlerta({ a, rh, semContagem, nome }: { a: Alerta; rh?: bool
   // O Orientador não vê a contagem de faltas nem a medida de referência.
   const esconder = a.tipo === "FALTA" && semContagem;
   return (
-    <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-950">
-      <p className="font-semibold">{titulo}{nome && <span className="font-normal"> · {a.mat} {a.nome}</span>}</p>
-      {!esconder && <p className="mt-1">{a.linha}</p>}
+    <div className={`alerta-lanc t-${a.tipo.toLowerCase()}`}>
+      <b>⚠ {titulo}</b>
+      {nome && <span className="pequeno"> · <span className="num">{a.mat}</span> {a.nome}</span>}
+      {!esconder && <p className="pequeno">{a.linha}</p>}
       {texto !== a.linha && (
-        <details className="mt-1">
-          <summary className="cursor-pointer underline">Ver orientação completa</summary>
-          <p className="mt-1 whitespace-pre-line">{texto}</p>
+        <details>
+          <summary className="pequeno">Ver orientação completa</summary>
+          <p className="pequeno pre">{texto}</p>
         </details>
       )}
     </div>
@@ -64,12 +65,12 @@ export function BlocoAlerta({ a, rh, semContagem, nome }: { a: Alerta; rh?: bool
 export function CartaoAlertas({ lista, rh, semContagem }: { lista: Alerta[]; rh?: boolean; semContagem?: boolean }) {
   if (!lista.length) return null;
   return (
-    <Cartao titulo={`Alertas deste dia (${lista.length})`}>
-      <p className="mb-2 text-xs text-muted">Orientação; não impedem o lançamento nem a aprovação.</p>
-      <div className="flex flex-col gap-2">
+    <div className="aviso alerta" role="status">
+      <b>⚠ Alertas deste dia ({lista.length})</b> <span className="pequeno">— orientação; não impedem o lançamento nem a aprovação.</span>
+      <div className="mt-2 flex flex-col gap-2">
         {lista.map((a, i) => <BlocoAlerta key={i} a={a} rh={rh} semContagem={semContagem} nome />)}
       </div>
-    </Cartao>
+    </div>
   );
 }
 export const resumoAlertas = (l: Alerta[]) => {
@@ -82,13 +83,13 @@ export function HistoricoDia({ st, e }: { st: Estado; e?: Estatistica }) {
   if (!e?.hist.length) return null;
   return (
     <Cartao titulo="Histórico desta estatística">
-      <ul className="flex flex-col gap-3 text-sm">
+      <ul className="tempo pequeno">
         {[...e.hist].reverse().map((h, i) => (
           <li key={i}>
-            <p className="font-medium">{h.acao}</p>
-            <p className="text-xs text-muted">{fmtEm(h.em)} · {nomeU(st, h.por)}</p>
-            {h.det && <p className="text-xs">{h.det}</p>}
-            {h.motivo && <p className="text-xs"><b>Motivo:</b> {h.motivo}</p>}
+            <b>{h.acao}</b>
+            <span className="muted">{fmtEm(h.em)} · {nomeU(st, h.por)}</span>
+            {h.det && <p>{h.det}</p>}
+            {h.motivo && <p>Motivo: {h.motivo}</p>}
           </li>
         ))}
       </ul>
@@ -96,17 +97,19 @@ export function HistoricoDia({ st, e }: { st: Estado; e?: Estatistica }) {
   );
 }
 
-/** Tira de dias da competência, com a situação de cada um. */
+/** Tira de dias da competência, com a situação de cada um (domingos e feriados em vermelho). */
+const COR_ST: Record<string, string> = { ok: "ok", info: "info", alerta: "alerta", bad: "pend", neutro: "neutro" };
 export function TiraDias({ st, L, comp, sel, hoje, aoEscolher }: { st: Estado; L: Lote; comp: string; sel: string; hoje: string; aoEscolher: (d: string) => void }) {
   return (
-    <div className="flex gap-1.5 overflow-x-auto pb-2" ref={(el) => void el?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ inline: "center", block: "nearest" })}>
+    <div className="dias" ref={(el) => void el?.querySelector(".dia.sel")?.scrollIntoView({ inline: "center", block: "nearest" })}>
       {diasComp(comp, hoje).map((d) => {
         const s = statusDia(st, L.id, d, hoje);
+        const fut = d > hoje;
         return (
-          <button key={d} disabled={d > hoje} aria-pressed={d === sel} onClick={() => aoEscolher(d)} title={`${fmtL(d)} · ${STATUS[s]!.t}`} className="flex min-w-16 flex-col items-center gap-0.5 rounded-2xl bg-surface-secondary px-2 py-2 text-xs disabled:opacity-40 aria-pressed:bg-accent aria-pressed:text-accent-foreground">
-            <span className={vermelho(st, d) ? "font-semibold text-red-600" : ""}>{DSEM[diaSemana(d)]}</span>
-            <span className="text-base font-semibold">{d.slice(8)}</span>
-            <span className="text-[10px] opacity-80">{STATUS[s]!.curto}</span>
+          <button key={d} type="button" disabled={fut} aria-pressed={d === sel} onClick={() => aoEscolher(d)} title={`${fmtL(d)} · ${STATUS[s]!.t}`} className={`dia ${vermelho(st, d) ? "verm" : ""} ${d === sel ? "sel" : ""}`}>
+            <span className="ds">{DSEM[diaSemana(d)]}</span>
+            <span className="dd">{d.slice(8)}</span>
+            <span className={`st ${fut ? "futuro" : COR_ST[STATUS[s]!.c]}`}>{fut ? "—" : s === "PENDENTE" ? "! Pendente" : STATUS[s]!.curto}</span>
           </button>
         );
       })}

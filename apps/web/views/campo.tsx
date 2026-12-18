@@ -148,16 +148,21 @@ function FormDia({ st, u, hoje, rota, ordem, L, d, lotes }: Tela & { L: Lote; d:
 
   return (
     <>
-      <Titulo sub={`Lote ${L.id} · ${L.nome} · ${cols.length} colaboradores`} acao={<Status s={s} />}>Preencher estatística</Titulo>
+      <Titulo sub={`Lote ${L.id} · ${L.nome} · ${cols.length} colaboradores`}>Preencher estatística</Titulo>
       <Filtros>
         {lotes.length > 1 && <SeletorLote t={t} lotes={lotes} atual={L.id} />}
-        <Data rotulo="Dia" valor={d} max={hoje} min="2026-10-21" onChange={(v) => v <= hoje && mudar(rota, { d: v })} />
+        <Data rotulo="Dia da tratativa" valor={d} max={hoje} min="2026-10-21" onChange={(v) => v <= hoje && mudar(rota, { d: v })} />
       </Filtros>
-      <TiraDias st={st} L={L} comp={comp} sel={d} hoje={hoje} aoEscolher={(x) => mudar(rota, { d: x })} />
-      <p className="font-medium">
-        {DSEM_L[diaSemana(d)]}, {fmtL(d)}
-        {fer ? <span className="ml-2 text-red-600">Feriado: {fer.nome}</span> : diaSemana(d) === 0 && <span className="ml-2 text-red-600">Domingo</span>}
-      </p>
+      <p className="pequeno muted">Pode escolher hoje ({fmt(hoje)}) ou dias anteriores. Dias futuros não abrem: o novo dia libera sozinho à meia-noite (horário de São Paulo).</p>
+      <section className="card">
+        <div className="rotulo mb-1.5">Dias da competência {comp.split("-").reverse().join("/")} · domingos e feriados em vermelho</div>
+        <TiraDias st={st} L={L} comp={comp} sel={d} hoje={hoje} aoEscolher={(x) => mudar(rota, { d: x })} />
+        <h2>
+          {DSEM_L[diaSemana(d)]}, {fmtL(d)}
+          {fer ? <span className="pill bad ml-2">Feriado: {fer.nome}</span> : diaSemana(d) === 0 && <span className="pill bad ml-2">Domingo</span>}
+        </h2>
+        <div className="mt-1.5"><Status s={s} /></div>
+      </section>
       {(s === "DEVOLVIDA_FISCAL" || s === "REABERTA") && ultDev && (
         <Aviso tom="alerta"><b>{s === "REABERTA" ? "Reaberta" : "Devolvida"} por {nomeU(st, ultDev.por)} em {fmtEm(ultDev.em)}.</b><br />Motivo: {ultDev.motivo}<br />Corrija e envie de novo. As aprovações recomeçam.</Aviso>
       )}
@@ -166,64 +171,68 @@ function FormDia({ st, u, hoje, rota, ordem, L, d, lotes }: Tela & { L: Lote; d:
       <CartaoAlertas lista={alertasDia(st, L.id, d, itens)} semContagem />
 
       {pode && (
-        <Cartao titulo="Aplicar situação para todos">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-            <Escolha valor={massaCod} onChange={setMassaCod} opcoes={st.codigos.filter((c) => c.ativo && c.cod !== "FE").map((c) => ({ id: c.cod, rotulo: `${c.cod} · ${c.nome}` }))} />
-            <Button variant="secondary" onPress={massa}>Aplicar a todos</Button>
-          </div>
-        </Cartao>
+        <div className="barra-massa">
+          <Escolha rotulo="Aplicar situação para todos" valor={massaCod} onChange={setMassaCod} opcoes={st.codigos.filter((c) => c.ativo && c.cod !== "FE").map((c) => ({ id: c.cod, rotulo: `${c.cod} · ${c.nome}` }))} />
+          <Button onPress={massa}>Aplicar a todos</Button>
+          <p className="pequeno muted basis-full">Depois de aplicar, altere quem for exceção. Nada é enviado automaticamente.</p>
+        </div>
       )}
-      {cols.length > 10 && <Texto dica="Filtrar por nome ou matrícula" valor={q} onChange={setQ} />}
-      <ul className="flex flex-col gap-2">
-        {visiveis.map((c) => {
-          const it = itens[c.mat] ?? { c: "", h: "", j: "" };
-          const f = feriasDe(st, c.mat, d);
-          const at = f ? undefined : atestadoDe(st, c.mat, d);
-          const cd = codigo(st, it.c);
-          const fp = !f && folgaPrevista(c, d);
-          const herd = cd?.seq ? inicioSuspensao(st, c.mat, d, itens) : null;
-          return (
-            <li key={c.mat} className={`flex flex-col gap-2 rounded-3xl p-4 ${erros[c.mat] ? "bg-red-50" : "bg-surface"}`}>
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <p className="font-medium">{c.nome}</p>
-                  <p className="text-xs text-muted">{c.mat} · {c.cargo}{c.escala && ` · ${c.escala}`}</p>
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {f && <Etiqueta tom="info">Férias {fmt(f.ini)} a {fmt(f.fim)}</Etiqueta>}
-                    {at && <Etiqueta tom="info">Atestado {fmt(at.ini)} a {fmt(at.fim)}</Etiqueta>}
-                    {fp && <Etiqueta titulo={`Folga: ${txtFolga(c)}`}>Folga prevista (escala)</Etiqueta>}
-                    {it.o === "IMPORT_RH" && <Etiqueta tom="alerta">Importação manual do RH</Etiqueta>}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 sm:w-72">
-                  {pode && !f ? (
-                    <Escolha valor={it.c} vazio="Situação" onChange={(v) => por(c.mat, { c: v, h: "", j: "" })} opcoes={st.codigos.filter((x) => x.ativo && x.cod !== "FE").map((x) => ({ id: x.cod, rotulo: `${x.cod} · ${x.nome}` }))} />
-                  ) : (
-                    <p className="flex items-center gap-2 text-sm"><Cod st={st} cod={f ? "FE" : it.c} /> {f ? "Férias" : cd?.nome}</p>
+      <section className="card">
+        {cols.length > 10 && <Texto className="mb-2" dica="Filtrar por nome ou matrícula" valor={q} onChange={setQ} />}
+        <div className="linhas">
+          {visiveis.map((c) => {
+            const it = itens[c.mat] ?? { c: "", h: "", j: "" };
+            const f = feriasDe(st, c.mat, d);
+            const at = f ? undefined : atestadoDe(st, c.mat, d);
+            const cd = codigo(st, it.c);
+            const fp = !f && folgaPrevista(c, d);
+            const herd = cd?.seq ? inicioSuspensao(st, c.mat, d, itens) : null;
+            return (
+              <div key={c.mat} className={`linha ${erros[c.mat] ? "erro" : ""}`}>
+                <div className="id flex flex-col">
+                  <span className="num">{c.mat}</span>
+                  <b>{c.nome}</b>
+                  <span className="pequeno muted">{c.cargo}{c.escala && ` · Escala ${c.escala}`}</span>
+                  {(f || at || fp || it.o === "IMPORT_RH") && (
+                    <span className="tags-sit">
+                      {f && <span className="tag ferias">Férias {fmt(f.ini)} a {fmt(f.fim)}</span>}
+                      {at && <span className="tag ferias">Atestado {fmt(at.ini)} a {fmt(at.fim)}</span>}
+                      {fp && <span className="tag folga" title={`Folga: ${txtFolga(c)}`}>Folga prevista (escala)</span>}
+                      {it.o === "IMPORT_RH" && <span className="tag imp-rh">Importação manual do RH</span>}
+                    </span>
                   )}
                 </div>
-              </div>
-              {pode && !f && cd && (cd.horario || (cd.motivo && !herd)) && (
-                <div className="grid gap-2 sm:grid-cols-[10rem_1fr]">
-                  {cd.horario && <Hora rotulo="Chegada" valor={it.h ?? ""} onChange={(v) => por(c.mat, { h: v })} />}
-                  {cd.motivo && !herd && <Texto rotulo={it.c === "LT" ? "Justificativa do atraso" : it.c === "SU" ? "Motivo (1 vez por sequência)" : "Motivo"} valor={it.j ?? ""} onChange={(v) => por(c.mat, { j: v })} />}
+                <div>
+                  {pode && !f ? (
+                    <Escolha valor={it.c} vazio="— escolha —" onChange={(v) => por(c.mat, { c: v, h: "", j: "" })} opcoes={st.codigos.filter((x) => x.ativo && x.cod !== "FE").map((x) => ({ id: x.cod, rotulo: `${x.cod} · ${x.nome}` }))} />
+                  ) : (
+                    <p className="flex items-center gap-2"><Cod st={st} cod={f ? "FE" : it.c} /> {f ? "Férias" : cd?.nome}</p>
+                  )}
                 </div>
-              )}
-              {!pode && (it.h || it.j) && <p className="text-xs">{it.h && <b>Chegada {it.h}. </b>}{it.j}</p>}
-              {herd && <p className="text-xs text-muted">Motivo herdado da suspensão iniciada em {fmt(herd)}.</p>}
-              {it.c === "AT" && <p className="text-xs text-muted">Não informe diagnóstico nem informação médica.</p>}
-              {!f && alertasColab(st, c.mat, d, it.c).map((a) => <BlocoAlerta key={a.tipo} a={a} semContagem />)}
-              {erros[c.mat] && <p className="text-xs font-medium text-red-700">{erros[c.mat]}</p>}
-            </li>
-          );
-        })}
-      </ul>
+                <div className="extra">
+                  {pode && !f && cd && (cd.horario || (cd.motivo && !herd)) && (
+                    <div className={cd.horario && cd.motivo && !herd ? "duo" : ""}>
+                      {cd.horario && <Hora rotulo="Chegada" valor={it.h ?? ""} onChange={(v) => por(c.mat, { h: v })} />}
+                      {cd.motivo && !herd && <Texto rotulo={it.c === "LT" ? "Justificativa do atraso" : it.c === "SU" ? "Motivo (1 vez por sequência)" : "Motivo"} valor={it.j ?? ""} onChange={(v) => por(c.mat, { j: v })} />}
+                    </div>
+                  )}
+                  {!pode && (it.h || it.j) && <p className="pequeno">{it.h && <b>Chegada {it.h}. </b>}{it.j}</p>}
+                  {herd && <p className="pequeno muted">Motivo herdado da suspensão iniciada em {fmt(herd)}.</p>}
+                  {it.c === "AT" && <p className="pequeno muted">Não informe diagnóstico nem informação médica.</p>}
+                  {!f && alertasColab(st, c.mat, d, it.c).map((a) => <BlocoAlerta key={a.tipo} a={a} semContagem />)}
+                  {erros[c.mat] && <p className="msg-erro">{erros[c.mat]}</p>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       {pode ? (
-        <div className="sticky bottom-20 z-10 flex items-center justify-between gap-3 rounded-full bg-surface p-2 pl-4 shadow-lg md:bottom-4">
-          <span className="text-sm tabular-nums">{feitos} de {cols.length}</span>
-          <div className="flex gap-2">
-            <Button variant="tertiary" onPress={() => { sujo.current = true; void salvar(false); }}>Salvar</Button>
+        <div className="rodape-fixo">
+          <span className="num pequeno"><b>{feitos}</b> de {cols.length}</span>
+          <div className="acoes">
+            <Button variant="secondary" onPress={() => { sujo.current = true; void salvar(false); }}>Salvar</Button>
             <Button onPress={enviar}>{L.enc ? "Enviar ao encarregado" : "Enviar"}</Button>
           </div>
         </div>
@@ -261,20 +270,20 @@ export function Mes(t: Tela) {
         <Escolha rotulo="Competência" valor={comp} opcoes={opcoesComp(hoje)} onChange={(v) => mudar(rota, { comp: v })} />
       </Filtros>
       <Cartao>
-        <div className="max-h-[65vh] overflow-auto">
-          <table className="text-xs">
-            <thead className="sticky top-0 bg-surface">
+        <div className="rol max-h-[65vh]">
+          <table className="grade">
+            <thead className="sticky top-0 z-2">
               <tr>
-                <th className="sticky left-0 bg-surface px-2 text-left">Lote {L.id}</th>
+                <th className="nome">Lote {L.id}</th>
                 {dias.map((d) => {
                   const a = abrir(d);
                   const s = statusDia(st, L.id, d, hoje);
                   return (
-                    <th key={d} className="px-0.5 py-1">
-                      <button disabled={!a} onClick={a ?? undefined} title={STATUS[s]!.t} className={`flex w-9 flex-col items-center rounded-lg py-1 ${vermelho(st, d) ? "text-red-600" : ""} enabled:bg-surface-secondary`}>
-                        <b>{d.slice(8)}</b>
+                    <th key={d} className={vermelho(st, d) ? "verm" : ""}>
+                      <button disabled={!a} onClick={a ?? undefined} title={STATUS[s]!.t}>
+                        <span className="num">{d.slice(8)}</span>
                         <span className="font-normal">{DSEM[diaSemana(d)]![0]}</span>
-                        <span className={`mt-0.5 size-1.5 rounded-full ${{ ok: "bg-emerald-500", info: "bg-sky-500", alerta: "bg-amber-500", bad: "bg-red-500", neutro: "bg-slate-300" }[STATUS[s]!.c]}`} />
+                        <span className={`st ${{ ok: "ok", info: "info", alerta: "alerta", bad: "pend", neutro: "neutro" }[STATUS[s]!.c]}`}>●</span>
                       </button>
                     </th>
                   );
@@ -283,21 +292,21 @@ export function Mes(t: Tela) {
             </thead>
             <tbody>
               {colabsLote(st, L.id, ordem).map((c) => (
-                <tr key={c.mat} className="odd:bg-surface-secondary/60">
-                  <td className="sticky left-0 max-w-40 truncate bg-surface px-2 py-1 md:max-w-64"><span className="text-muted">{c.mat}</span> {c.nome}</td>
+                <tr key={c.mat}>
+                  <td className="nome"><span className="num muted">{c.mat}</span> {c.nome}</td>
                   {dias.map((d) => {
                     const cod = est(st, L.id, d)?.itens[c.mat]?.c;
-                    return <td key={d} className={`px-0.5 text-center ${vermelho(st, d) ? "bg-red-50" : ""}`}>{cod && <Cod st={st} cod={cod} />}</td>;
+                    return <td key={d} className={vermelho(st, d) ? "verm" : ""}>{cod && <Cod st={st} cod={cod} />}</td>;
                   })}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <p className="mt-3 flex flex-wrap gap-2 text-xs text-muted">
+        <p className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 pequeno muted">
           {st.codigos.filter((c) => c.ativo).map((c) => <span key={c.cod} className="flex items-center gap-1"><Cod st={st} cod={c.cod} /> {c.nome}</span>)}
         </p>
-        <p className="mt-2 text-xs text-muted">Bolinha do dia: vermelho pendente · cinza rascunho · azul em aprovação · amarelo devolvida · verde finalizada.</p>
+        <p className="mt-2 pequeno muted">Ponto do dia: vermelho pendente · cinza rascunho · azul em aprovação · amarelo devolvida · verde finalizada.</p>
       </Cartao>
     </>
   );

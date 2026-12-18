@@ -48,7 +48,7 @@ Lote sem encarregado vai para o **Coordenador responsável**. A competência vai
 
 | Camada | Escolha | Motivo |
 |---|---|---|
-| Web | Next.js + TypeScript + Tailwind v4 + HeroUI v3 | Seu padrão; HeroUI tem DatePicker próprio |
+| Web | Next.js + TypeScript + Tailwind v4, visual do protótipo | Seu padrão; o RH já conhece o visual |
 | API | Node + Fastify + Zod + Drizzle | Regras, permissões e auditoria ficam no servidor |
 | Banco | Neon Postgres, região São Paulo (`aws-sa-east-1`) | Já criado; conferir a região |
 | Login | Better Auth com matrícula + senha, no próprio Postgres | O acesso é por matrícula e código de ativação, sem e-mail |
@@ -75,11 +75,11 @@ packages/db       schema, migrações e importador
 
 ## 4. Interface
 
-- Mobile first. Sidebar no desktop; barra inferior no celular (4 itens + "Mais").
-- Cores do ícone e do logotipo: azul-marinho e verde.
-- Sem controles nativos visíveis: datas, seleções e rolagem com componentes próprios.
-- Sem ícones de "sparkles", sem cards com borda forte. Separar por espaço e fundo.
-- Ícones do PWA gerados a partir de `assets/appLogo.png`.
+- **Mesmo visual do protótipo `index.html`** (decidido em 18/12/2026), que o RH já conhece: faixa azul no topo com o logotipo em placa branca, abas, cartões, indicadores, tira de dias e grade do mês. As classes do protótipo estão em `apps/web/app/globals.css`.
+- Computador: topo com abas, como no protótipo. Celular: topo compacto e barra de navegação embaixo (até 5 itens; o resto em "Mais").
+- Seleções, datas e horas usam o controle do próprio aparelho, como no protótipo.
+- App instalável (PWA) para orientadores e encarregados: convite de instalação na tela inicial (Android instala direto; iPhone pelo Compartilhar → Adicionar à Tela de Início).
+- Ícones do PWA gerados a partir de `assets/appLogo.png`; logotipo do topo em `apps/web/public/logotipo.png`.
 
 **Nome:** ESTATÍSTICA (decidido em 14/12/2026).
 

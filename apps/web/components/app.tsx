@@ -2,11 +2,11 @@
 
 import { APP_NOME, EMPRESA, ROT_PERFIL, comNaoLidos, fmtEm, navItens, permitidaView, subsVigentes, nomeU } from "@limpebras/domain";
 import {
-  ArrowLeftRight, BarChart3, Bell, CalendarCheck, CalendarDays, ClipboardCheck, Cloud, CloudOff, CloudUpload, FileUp, History, House, ListChecks, LogOut, Map as MapIcon, Megaphone, Menu, PartyPopper, Receipt, ScrollText, Settings, ShieldCheck, Tags, TreePalm, UserRoundSearch, Users, UserCog, X,
+  ArrowLeftRight, BarChart3, Bell, CalendarCheck, CalendarDays, ClipboardCheck, Cloud, CloudOff, CloudUpload, FileUp, History, House, ListChecks, LogOut, Map as MapIcon, Megaphone, Menu, PartyPopper, Receipt, ScrollText, Settings, ShieldCheck, Tags, TreePalm, UserRoundSearch, Users, UserCog,
 } from "lucide-react";
-import Image from "next/image";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { Aviso, Button, Escolha, Janela, Texto, abrirJanela } from "@/components/ui";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { Aviso, Button, Folha, Janela, abrirJanela } from "@/components/ui";
+import { InstalarApp } from "@/components/instalar";
 import { type Loja, atualizar, descartarRejeitada, iniciar, pedir, sair, sincronizar, useLoja } from "@/lib/loja";
 import { ir, useRota } from "@/lib/rota";
 import { Aprovacoes, Conferir, Equipe, HistoricoOrientador, Mes, PainelEncarregado, PainelOrientador, Preencher } from "@/views/campo";
@@ -26,12 +26,14 @@ const TELAS: Record<string, React.ComponentType<Tela>> = {
   "r-import": Importacao, "r-relat": Relatorios, "r-audit": Auditoria, "r-config": Configuracao,
   com: Recebidos, "com-novo": NovoComunicado, "com-ver": VerComunicado, "com-env": Enviados, "com-acomp": Leitura, notif: Notificacoes,
 };
-const ICONES: Record<string, React.ComponentType<{ className?: string }>> = {
+const ICONES: Record<string, React.ComponentType<{ className?: string; size?: number }>> = {
   painel: House, preencher: ClipboardCheck, grade: CalendarDays, mes: CalendarDays, equipe: Users, historico: History, aprovar: CalendarCheck, reemb: Receipt, analise: BarChart3,
   acomp: UserRoundSearch, colab: Users, lotes: MapIcon, usuarios: UserCog, ferias: TreePalm, feriados: PartyPopper, subs: ArrowLeftRight, ocorr: Tags, import: FileUp,
   relat: ScrollText, audit: ShieldCheck, config: Settings, com: Megaphone,
 };
 const icone = (id: string) => ICONES[id.includes("-") ? id.split("-")[1]! : id] ?? ListChecks;
+/** Rótulos curtos para a barra do celular. */
+const CURTO: Record<string, string> = { "Minha equipe": "Equipe", "Painel do encarregado": "Painel", "Mês (encarregado)": "Mês enc.", Acompanhamentos: "Acomp.", Colaboradores: "Colab.", "Sem encarregado": "Sem enc.", Comunicados: "Avisos" };
 
 const assinarRede = (f: () => void) => {
   addEventListener("online", f);
@@ -63,26 +65,31 @@ export function App() {
   return (
     <>
       {loja.situacao === "carregando" ? (
-        <Centro><p className="text-sm text-muted">Carregando…</p></Centro>
+        <Centro><p className="muted">Carregando…</p></Centro>
       ) : loja.situacao === "fora" ? (
         <Login />
       ) : loja.situacao === "sem-rede" ? (
         <Centro>
-          <p className="text-sm">Sem conexão. O primeiro acesso neste aparelho precisa de internet.</p>
+          <p>Sem conexão. O primeiro acesso neste aparelho precisa de internet.</p>
           <Button onPress={() => void atualizar()}>Tentar de novo</Button>
         </Centro>
       ) : (
         <Estrutura loja={loja} />
       )}
       <Janela />
-      {loja.aviso && (
-        <div role="status" className={`fixed inset-x-4 bottom-36 z-[200000] mx-auto max-w-md rounded-2xl px-4 py-3 text-sm text-white shadow-lg md:bottom-6 ${loja.aviso.tom === "bad" ? "bg-red-700" : "bg-marinho"}`}>{loja.aviso.texto}</div>
-      )}
+      {loja.aviso && <div role="status" className={`toast ${loja.aviso.tom === "bad" ? "bad" : ""}`}>{loja.aviso.texto}</div>}
     </>
   );
 }
 
 const Centro = ({ children }: { children: React.ReactNode }) => <div className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6 text-center">{children}</div>;
+
+const Logo = () => (
+  <span className="placa-logo">
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    <img src="/logotipo.png" width={640} height={148} alt="Limpebras — Engenharia Ambiental" />
+  </span>
+);
 
 function Login() {
   const [aba, setAba] = useState<"entrar" | "primeiro">("entrar");
@@ -110,33 +117,68 @@ function Login() {
     }
     setOcupado(false);
   }
+  const trocar = (a: typeof aba) => {
+    setAba(a);
+    setErro("");
+    setSenha("");
+    setSenha2("");
+  };
 
   return (
-    <div className="grid min-h-dvh md:grid-cols-2">
-      <div className="flex flex-col items-center justify-center gap-4 bg-marinho p-8 text-white">
-        <Image src="/icons/icon-512.png" alt="" width={112} height={112} className="rounded-3xl shadow-xl" priority />
-        <h1 className="text-3xl font-semibold tracking-wide">{APP_NOME}</h1>
-        <p className="text-sm text-white/70">Limpebras Engenharia Ambiental</p>
-      </div>
-      <div className="flex flex-col items-center justify-center gap-6 p-6">
-        <form onSubmit={enviar} className="flex w-full max-w-sm flex-col gap-4">
-          <div className="flex gap-1 rounded-full bg-surface-secondary p-1">
-            {(["entrar", "primeiro"] as const).map((a) => (
-              <button type="button" key={a} aria-pressed={aba === a} onClick={() => { setAba(a); setErro(""); setSenha(""); setSenha2(""); }} className="flex-1 rounded-full py-2 text-sm text-muted aria-pressed:bg-surface aria-pressed:text-foreground aria-pressed:shadow-sm">
-                {a === "entrar" ? "Entrar" : "Primeiro acesso"}
-              </button>
-            ))}
+    <div className="login gutter">
+      <div className="login-caixa">
+        <div>
+          <div className="marca">
+            <Logo />
+            <div>
+              {APP_NOME}
+              <small>Limpebras SP · controle diário das equipes</small>
+            </div>
           </div>
-          <Texto rotulo="Matrícula" valor={mat} onChange={setMat} modo="numeric" auto="username" />
-          {aba === "primeiro" && <Texto rotulo="Código de ativação" valor={codigo} onChange={setCodigo} dica="ATV-XXXX-XXXX" />}
-          <Texto rotulo={aba === "entrar" ? "Senha" : "Crie sua senha"} valor={senha} onChange={setSenha} tipo={ver ? "text" : "password"} auto={aba === "entrar" ? "current-password" : "new-password"} />
-          {aba === "primeiro" && <Texto rotulo="Repita a senha" valor={senha2} onChange={setSenha2} tipo={ver ? "text" : "password"} auto="new-password" />}
-          <button type="button" className="self-end text-xs text-muted underline" onClick={() => setVer(!ver)}>{ver ? "Ocultar senha" : "Mostrar senha"}</button>
-          {erro && <Aviso tom="bad">{erro}</Aviso>}
-          <Button type="submit" size="lg" isDisabled={ocupado || !mat || !senha}>{aba === "entrar" ? "Entrar" : "Criar senha e entrar"}</Button>
-          <p className="text-xs text-muted">{aba === "entrar" ? "Esqueceu a senha? O RH gera um novo código de ativação." : "Mínimo de 8 caracteres, com letras e números."}</p>
-        </form>
-        <p className="max-w-sm text-center text-[11px] text-muted">{EMPRESA.razao} · CNPJ {EMPRESA.cnpj}</p>
+          <form className="card flex flex-col gap-3" onSubmit={enviar}>
+            <div className="abas" role="tablist">
+              <button type="button" role="tab" aria-selected={aba === "entrar"} className={aba === "entrar" ? "ativo" : ""} onClick={() => trocar("entrar")}>Entrar</button>
+              <button type="button" role="tab" aria-selected={aba === "primeiro"} className={aba === "primeiro" ? "ativo" : ""} onClick={() => trocar("primeiro")}>Primeiro acesso</button>
+            </div>
+            <label className="campo">
+              Matrícula
+              <input value={mat} onChange={(e) => setMat(e.target.value.trim())} inputMode="numeric" autoComplete="username" required />
+            </label>
+            {aba === "primeiro" && (
+              <label className="campo">
+                Código de ativação (entregue pelo RH)
+                <input value={codigo} onChange={(e) => setCodigo(e.target.value.toUpperCase())} placeholder="ATV-XXXX-XXXX" autoComplete="one-time-code" autoCapitalize="characters" required />
+              </label>
+            )}
+            <label className="campo">
+              {aba === "entrar" ? "Senha" : "Crie sua senha"}
+              <span className="senha-campo">
+                <input type={ver ? "text" : "password"} value={senha} onChange={(e) => setSenha(e.target.value)} autoComplete={aba === "entrar" ? "current-password" : "new-password"} required />
+                <button type="button" onClick={() => setVer(!ver)}>{ver ? "Ocultar" : "Mostrar"}</button>
+              </span>
+            </label>
+            {aba === "primeiro" && (
+              <label className="campo">
+                Repita a senha
+                <input type={ver ? "text" : "password"} value={senha2} onChange={(e) => setSenha2(e.target.value)} autoComplete="new-password" required />
+              </label>
+            )}
+            {erro && <Aviso tom="bad">{erro}</Aviso>}
+            <Button type="submit" size="lg" isDisabled={ocupado || !mat || !senha}>{ocupado ? "Aguarde…" : aba === "entrar" ? "Entrar" : "Criar senha e entrar"}</Button>
+            <p className="pequeno muted">
+              {aba === "entrar" ? "Esqueceu a senha? Procure o RH, que confere sua identidade e gera um novo código de ativação. Não é preciso e-mail." : "A senha precisa de 8 caracteres ou mais, com letras e números."}
+            </p>
+          </form>
+        </div>
+        <div className="card flex flex-col gap-3 self-start md:mt-[92px]">
+          <h2>Como entrar</h2>
+          <ol className="passos pequeno">
+            <li>No <b>primeiro acesso</b>, use a matrícula e o código de ativação entregue pelo RH e crie a sua senha.</li>
+            <li>Depois, entre sempre com <b>matrícula e senha</b>.</li>
+            <li>Orientadores e encarregados: instale o {APP_NOME} na tela inicial do celular. Ele abre e salva o dia mesmo <b>sem sinal</b> e envia quando a conexão voltar.</li>
+          </ol>
+          <p className="pequeno muted">{EMPRESA.razao} · CNPJ {EMPRESA.cnpj}</p>
+        </div>
       </div>
     </div>
   );
@@ -146,11 +188,13 @@ function Estrutura({ loja }: { loja: Loja }) {
   const rota = useRota();
   const ordem = useOrdem();
   const online = useSyncExternalStore(assinarRede, () => navigator.onLine, () => true);
-  const [maisAberto, setMais] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const fecharMenu = useCallback(() => setMenu(false), []);
   const st = loja.estado!;
   const u = loja.eu!;
   const hoje = loja.hoje;
-  const itens = navItens(st, u, hoje);
+  // Quem é orientador e encarregado ao mesmo tempo vê dois "Início": o segundo vira "Painel do encarregado".
+  const itens = navItens(st, u, hoje).map((i, _, todos) => (i.id === "e-painel" && todos.some((x) => x.id === "f-painel") ? { ...i, rotulo: "Painel do encarregado" } : i));
   const v = rota.v && (rota.v === "r-usuarios" || TELAS[rota.v]) && permitidaView(st, u, rota.v, hoje) ? rota.v : itens[0]!.id;
   const nCom = comNaoLidos(st, u);
   const nNot = st.notif.filter((n) => n.para === u.mat && !n.lida).length;
@@ -159,95 +203,133 @@ function Estrutura({ loja }: { loja: Loja }) {
   const ativo = v.endsWith("-conferir") ? (rota.p.volta ?? "") : v.startsWith("com") ? "com" : v;
   const subs = subsVigentes(st, hoje).filter((s) => s.subst === u.mat);
   useEffect(() => {
-    setMais(false);
+    setMenu(false);
     abrirJanela(null);
   }, [v]);
-  const moveis = itens.length > 5 ? itens.slice(0, 4) : itens;
 
-  const Item = ({ id, rotulo, escuro }: { id: string; rotulo: string; escuro?: boolean }) => {
-    const I = icone(id);
-    return (
-      <button onClick={() => (setMais(false), ir(id))} aria-current={ativo === id ? "page" : undefined} className={`flex items-center gap-3 rounded-xl px-3 py-2 text-left text-sm ${escuro ? "text-white/70 hover:bg-white/5 aria-[current=page]:bg-white/10 aria-[current=page]:text-white" : "hover:bg-surface-secondary aria-[current=page]:bg-surface-secondary aria-[current=page]:text-accent"}`}>
-        <I className="size-4.5 shrink-0" />
-        <span className="flex-1">{rotulo}</span>
-        {id === "com" && nCom > 0 && <span className="rounded-full bg-emerald-500 px-2 text-xs text-white">{nCom}</span>}
-      </button>
-    );
-  };
+  // Comunicados ficam no botão do topo, com contador; as abas mostram o resto.
+  const abas = itens.filter((i) => i.id !== "com");
+  // Na barra do celular cabem 5: com mais itens, ficam os de uso diário em campo e o resto vai para "Mais".
+  const PRIORIDADE = ["f-painel", "f-preencher", "e-painel", "e-aprovar"];
+  const peso = (id: string) => (PRIORIDADE.includes(id) ? PRIORIDADE.indexOf(id) : 99);
+  const naBarra = abas.length > 5 ? [...abas].sort((a, b) => peso(a.id) - peso(b.id)).slice(0, 4) : abas;
+  const quem = `${ROT_PERFIL[u.perfil]} · mat. ${u.mat}${subs.length ? ` · substituindo ${subs.map((s) => nomeU(st, s.titular)).join(", ")}` : ""}`;
+  const pedirSaida = () =>
+    loja.pendentes
+      ? abrirJanela({ titulo: "Sair com envios pendentes?", corpo: <p>Há {loja.pendentes} envio(s) que ainda não subiram. Eles ficam guardados neste aparelho e sobem quando você entrar de novo.</p>, ok: "Sair", perigo: true, aoConfirmar: () => void sair() })
+      : void sair();
+
+  const Sinal = () => (
+    <span role="status" title={online ? "Conectado" : "Sem sinal"} className={`sinal ${!online ? "off" : loja.pendentes ? "envio" : ""}`}>
+      {!online ? <CloudOff size={15} /> : loja.pendentes ? <CloudUpload size={15} /> : <Cloud size={15} />}
+      {!online ? <span>Sem sinal</span> : loja.pendentes ? <span><span className="so-desktop">A enviar </span>{loja.pendentes}</span> : <span className="so-desktop">Em dia</span>}
+    </span>
+  );
+  const Ordem = ({ escuro }: { escuro?: boolean }) => (
+    <label className={escuro ? "btn-topo" : "campo"}>
+      {escuro ? <span className="pequeno">Ordem</span> : "Ordem das listas de pessoas"}
+      <select value={ordem} onChange={(e) => definirOrdem(e.target.value === "nome" ? "nome" : "mat")} aria-label="Ordem das listas de pessoas">
+        <option value="mat">Matrícula</option>
+        <option value="nome">Nome (A–Z)</option>
+      </select>
+    </label>
+  );
 
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[15rem_minmax(0,1fr)]">
-      <aside className="sticky top-0 hidden h-dvh flex-col gap-4 bg-marinho p-3 text-white md:flex">
-        <div className="flex items-center gap-3 px-2 pt-1">
-          <Image src="/icons/icon-192.png" alt="" width={36} height={36} className="rounded-xl" />
-          <span className="font-semibold tracking-wide">{APP_NOME}</span>
+    <>
+      <header className="topo">
+        <div className="wrap gutter">
+          <div className="topo-in">
+            <div className="marca">
+              <Logo />
+              <span className="sep so-desktop" />
+              <div className="so-desktop">
+                {APP_NOME}
+                <small>Limpebras SP</small>
+              </div>
+            </div>
+            <span className="esp" />
+            <Sinal />
+            <span className="so-desktop"><Ordem escuro /></span>
+            <div className="quem so-desktop">
+              <b>{u.nome}</b>
+              {quem}
+            </div>
+            <button className="btn-topo" aria-label={`Comunicados: ${nCom} não lidos`} title="Comunicados" onClick={() => ir("com")}>
+              <Megaphone size={18} />
+              {nCom > 0 && <span className="badge turq">{nCom}</span>}
+            </button>
+            <button className="btn-topo" aria-label={`Notificações: ${nNot} não lidas`} title="Notificações" onClick={() => ir("notif")}>
+              <Bell size={18} />
+              {nNot > 0 && <span className="badge">{nNot}</span>}
+            </button>
+            <button className="btn-topo so-desktop" onClick={pedirSaida}>Sair</button>
+            <button className="btn-topo so-celular" aria-label="Menu" onClick={() => setMenu(true)}><Menu size={18} /></button>
+          </div>
+          <nav className="nav so-desktop" aria-label="Menu">
+            {itens.map((i) => (
+              <button key={i.id} className={ativo === i.id ? "ativo" : ""} aria-current={ativo === i.id ? "page" : undefined} onClick={() => ir(i.id)}>
+                {i.rotulo}
+                {i.id === "com" && nCom > 0 && <span className="tag-n">{nCom}</span>}
+              </button>
+            ))}
+          </nav>
         </div>
-        <nav aria-label="Menu" className="flex flex-1 flex-col gap-0.5 overflow-y-auto">
-          {itens.map((i) => <Item key={i.id} {...i} escuro />)}
-        </nav>
-      </aside>
+      </header>
 
-      <div className="flex min-w-0 flex-col">
-        <header className="flex items-center gap-2 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 md:px-8">
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">{u.nome}</p>
-            <p className="truncate text-xs text-muted">{ROT_PERFIL[u.perfil]} · mat. {u.mat}{subs.length > 0 && ` · substituindo ${subs.map((s) => nomeU(st, s.titular)).join(", ")}`}</p>
-          </div>
-          <span role="status" title={online ? "Conectado" : "Sem sinal"} className="flex items-center gap-1 text-xs text-muted">
-            {!online ? <CloudOff className="size-4" /> : loja.pendentes ? <CloudUpload className="size-4" /> : <Cloud className="size-4" />}
-            {!online ? "Sem sinal" : loja.pendentes ? "A enviar" : "Em dia"}
-            {loja.pendentes > 0 && ` (${loja.pendentes})`}
-          </span>
-          <div className="hidden w-40 sm:block">
-            <Escolha valor={ordem} onChange={(o) => definirOrdem(o === "nome" ? "nome" : "mat")} opcoes={[{ id: "mat", rotulo: "Por matrícula" }, { id: "nome", rotulo: "Por nome" }]} />
-          </div>
-          <Button isIconOnly variant="ghost" aria-label={`Notificações: ${nNot} não lidas`} onPress={() => ir("notif")}>
-            <span className="relative"><Bell className="size-5" />{nNot > 0 && <span className="absolute -top-1 -right-1 size-2.5 rounded-full bg-red-500" />}</span>
-          </Button>
-          <Button isIconOnly variant="ghost" aria-label="Sair" onPress={() => { if (!loja.pendentes || confirm(`Há ${loja.pendentes} envio(s) pendente(s). Eles ficam neste aparelho e sobem quando você entrar de novo. Sair?`)) void sair(); }}>
-            <LogOut className="size-5" />
-          </Button>
-        </header>
-        <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 pt-2 pb-28 md:px-8 md:pb-10">
-          {!online && <Aviso tom="alerta">Sem sinal. Você pode preencher e aprovar; o envio acontece quando a conexão voltar.</Aviso>}
-          {loja.rejeitadas.map((r) => (
-            <Aviso key={r.seq} tom="bad">
-              Um envio feito sem sinal foi recusado: {r.erro} {"lote" in r.acao && "data" in r.acao ? `(Lote ${r.acao.lote}, ${fmtEm(r.acao.data as string)})` : ""}
-              <button className="ml-2 underline" onClick={() => void descartarRejeitada(r.seq!)}>Entendi, descartar</button>
-            </Aviso>
-          ))}
-          {v === "r-usuarios" ? <Usuarios {...t} acessos={loja.acessos} /> : Vista && <Vista key={v} {...t} />}
-        </main>
-      </div>
+      <main className="conteudo wrap gutter">
+        {!online && <Aviso tom="alerta">Sem sinal. Você pode preencher e aprovar; o envio acontece sozinho quando a conexão voltar.</Aviso>}
+        {loja.rejeitadas.map((r) => (
+          <Aviso key={r.seq} tom="bad">
+            Um envio feito sem sinal foi recusado: {r.erro} {"lote" in r.acao && "data" in r.acao ? `(Lote ${r.acao.lote}, ${fmtEm(r.acao.data as string)})` : ""}
+            <button className="ml-2 underline" onClick={() => void descartarRejeitada(r.seq!)}>Entendi, descartar</button>
+          </Aviso>
+        ))}
+        {v === itens[0]!.id && <InstalarApp />}
+        {v === "r-usuarios" ? <Usuarios {...t} acessos={loja.acessos} /> : Vista && <Vista key={v} {...t} />}
+      </main>
 
-      <nav aria-label="Menu" className="fixed inset-x-0 bottom-0 z-20 flex bg-surface pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_-16px_rgb(0_0_0/0.3)] md:hidden">
-        {moveis.map((i) => {
+      <nav className="barra-app" aria-label="Menu principal">
+        {naBarra.map((i) => {
           const I = icone(i.id);
           return (
-            <button key={i.id} onClick={() => ir(i.id)} aria-current={ativo === i.id ? "page" : undefined} className="flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] text-muted aria-[current=page]:text-accent">
-              <I className="size-5" />
-              <span className="max-w-full truncate px-1">{i.rotulo}</span>
+            <button key={i.id} className={ativo === i.id ? "ativo" : ""} aria-current={ativo === i.id ? "page" : undefined} onClick={() => ir(i.id)}>
+              <I size={21} />
+              <span className="r">{CURTO[i.rotulo] ?? i.rotulo}</span>
             </button>
           );
         })}
-        {itens.length > 5 && (
-          <button onClick={() => setMais(true)} className="flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] text-muted">
-            <Menu className="size-5" />
-            Mais
+        {abas.length > naBarra.length && (
+          <button className={!naBarra.some((i) => i.id === ativo) && abas.some((i) => i.id === ativo) ? "ativo" : ""} onClick={() => setMenu(true)}>
+            <Menu size={21} />
+            <span className="r">Mais</span>
           </button>
         )}
       </nav>
-      {maisAberto && (
-        <div className="fixed inset-0 z-30 flex flex-col justify-end bg-black/40 md:hidden" onClick={() => setMais(false)}>
-          <div className="max-h-[75dvh] overflow-y-auto rounded-t-3xl bg-surface p-3 pb-[max(1rem,env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
-            <div className="flex justify-end"><Button isIconOnly variant="ghost" aria-label="Fechar menu" onPress={() => setMais(false)}><X className="size-5" /></Button></div>
-            <div className="flex flex-col gap-0.5">{itens.slice(4).map((i) => <Item key={i.id} {...i} />)}</div>
-            <div className="mt-3 sm:hidden">
-              <Escolha rotulo="Ordem das listas de pessoas" valor={ordem} onChange={(o) => definirOrdem(o === "nome" ? "nome" : "mat")} opcoes={[{ id: "mat", rotulo: "Por matrícula" }, { id: "nome", rotulo: "Por nome" }]} />
-            </div>
-          </div>
+
+      <Folha aberta={menu} aoFechar={fecharMenu} titulo="Menu">
+        <div>
+          <b>{u.nome}</b>
+          <p className="pequeno muted">{quem}</p>
         </div>
-      )}
-    </div>
+        <div className="flex flex-col">
+          {itens.map((i) => {
+            const I = icone(i.id);
+            return (
+              <button key={i.id} className={`item ${ativo === i.id ? "ativo" : ""}`} onClick={() => (setMenu(false), ir(i.id))}>
+                <I size={19} />
+                <span className="flex-1">{i.rotulo}</span>
+                {i.id === "com" && nCom > 0 && <span className="tag-n">{nCom}</span>}
+              </button>
+            );
+          })}
+        </div>
+        <Ordem />
+        <div className="rodape-acoes">
+          <Button variant="secondary" onPress={() => setMenu(false)}>Fechar</Button>
+          <Button variant="danger-soft" onPress={() => (setMenu(false), pedirSaida())}><LogOut size={16} /> Sair</Button>
+        </div>
+      </Folha>
+    </>
   );
 }

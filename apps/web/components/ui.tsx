@@ -1,145 +1,115 @@
 "use client";
 
-import {
-  Button, Calendar, Checkbox, DateField, DatePicker, Input, Label, ListBox, Modal, Select, TextArea, TextField, TimeField,
-} from "@heroui/react";
-import { parseDate, parseTime } from "@internationalized/date";
-import { type Tom, buscaCasa, codigo, type Estado } from "@limpebras/domain";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+/* Componentes com o visual do protótipo aprovado pelo RH (index.html): campos, botões, cartões, etiquetas e janelas.
+   Seleção, data e hora usam os controles do próprio aparelho, como no protótipo: no celular abrem o seletor do sistema. */
 
-export { Button };
+import { type Tom, buscaCasa, codigo, type Estado } from "@limpebras/domain";
+import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
 
 export type Opcao = { id: string; rotulo: string };
 
-export function Escolha({ rotulo, valor, opcoes, onChange, vazio, className = "", desativado }: { rotulo?: string; valor: string; opcoes: Opcao[]; onChange: (v: string) => void; vazio?: string; className?: string; desativado?: boolean }) {
-  // O HeroUI não aceita id vazio: "~" representa a opção vazia ("Todos").
-  const lista = vazio ? [{ id: "~", rotulo: vazio }, ...opcoes] : opcoes;
+type Variante = "primary" | "secondary" | "tertiary" | "ghost" | "danger" | "danger-soft";
+export function Button({
+  children, onPress, variant = "primary", size, isDisabled, isIconOnly, fullWidth, className = "", type = "button", ...resto
+}: {
+  children?: ReactNode; onPress?: () => unknown; variant?: Variante; size?: "sm" | "md" | "lg"; isDisabled?: boolean; isIconOnly?: boolean; fullWidth?: boolean;
+  className?: string; type?: "button" | "submit"; "aria-label"?: string;
+}) {
+  const v = { primary: "prim", secondary: "", tertiary: "", ghost: "sem-borda", danger: "perigo cheio", "danger-soft": "perigo" }[variant];
+  const s = size === "sm" ? "mini" : size === "lg" ? "grande" : "";
   return (
-    <Select
-      aria-label={rotulo ?? vazio ?? "Escolha"}
-      placeholder={vazio ?? "Escolha"}
-      className={className || "w-full"}
-      isDisabled={desativado}
-      value={valor || (vazio ? "~" : null)}
-      onChange={(v) => onChange(v === "~" || v === null ? "" : String(v))}
-    >
-      {rotulo && <Label>{rotulo}</Label>}
-      <Select.Trigger>
-        <Select.Value />
-        <Select.Indicator />
-      </Select.Trigger>
-      <Select.Popover>
-        <ListBox>
-          {lista.map((o) => (
-            <ListBox.Item key={o.id} id={o.id} textValue={o.rotulo}>
-              {o.rotulo}
-              <ListBox.ItemIndicator />
-            </ListBox.Item>
-          ))}
-        </ListBox>
-      </Select.Popover>
-    </Select>
+    <button type={type} disabled={isDisabled} onClick={onPress ? () => void onPress() : undefined} className={["btn", v, s, isIconOnly && "icone", fullWidth && "largo", className].filter(Boolean).join(" ")} {...resto}>
+      {children}
+    </button>
+  );
+}
+
+/** Rótulo em cima do campo, como no protótipo. */
+const Campo = ({ rotulo, id, children, className = "" }: { rotulo?: string; id: string; children: ReactNode; className?: string }) => (
+  <div className={`campo ${className}`}>
+    {rotulo && <label htmlFor={id}>{rotulo}</label>}
+    {children}
+  </div>
+);
+
+export function Escolha({ rotulo, valor, opcoes, onChange, vazio, className = "", desativado }: { rotulo?: string; valor: string; opcoes: Opcao[]; onChange: (v: string) => void; vazio?: string; className?: string; desativado?: boolean }) {
+  const id = useId();
+  return (
+    <Campo rotulo={rotulo} id={id} className={className}>
+      <select id={id} aria-label={rotulo ? undefined : (vazio ?? "Escolha")} value={valor} disabled={desativado} onChange={(e) => onChange(e.target.value)}>
+        {(vazio !== undefined || !opcoes.some((o) => o.id === valor)) && <option value="">{vazio ?? "— escolha —"}</option>}
+        {opcoes.map((o) => (
+          <option key={o.id} value={o.id}>{o.rotulo}</option>
+        ))}
+      </select>
+    </Campo>
   );
 }
 
 export function Data({ rotulo, valor, onChange, max, min, className = "" }: { rotulo?: string; valor: string; onChange: (v: string) => void; max?: string; min?: string; className?: string }) {
-  const limites = { maxValue: max ? parseDate(max) : undefined, minValue: min ? parseDate(min) : undefined };
+  const id = useId();
   return (
-    <DatePicker aria-label={rotulo ?? "Data"} className={className || "w-full"} value={valor ? parseDate(valor) : null} onChange={(v) => v && onChange(v.toString())} {...limites}>
-      {rotulo && <Label>{rotulo}</Label>}
-      <DateField.Group fullWidth>
-        <DateField.Input>{(s) => <DateField.Segment segment={s} />}</DateField.Input>
-        <DateField.Suffix>
-          <DatePicker.Trigger>
-            <DatePicker.TriggerIndicator />
-          </DatePicker.Trigger>
-        </DateField.Suffix>
-      </DateField.Group>
-      <DatePicker.Popover>
-        <Calendar aria-label="Escolher o dia" {...limites}>
-          <Calendar.Header>
-            <Calendar.NavButton slot="previous" />
-            <Calendar.Heading />
-            <Calendar.NavButton slot="next" />
-          </Calendar.Header>
-          <Calendar.Grid>
-            <Calendar.GridHeader>{(d) => <Calendar.HeaderCell>{d}</Calendar.HeaderCell>}</Calendar.GridHeader>
-            <Calendar.GridBody>{(d) => <Calendar.Cell date={d} />}</Calendar.GridBody>
-          </Calendar.Grid>
-        </Calendar>
-      </DatePicker.Popover>
-    </DatePicker>
+    <Campo rotulo={rotulo} id={id} className={className}>
+      <input id={id} type="date" aria-label={rotulo ? undefined : "Data"} value={valor} max={max} min={min} onChange={(e) => e.target.value && onChange(e.target.value)} />
+    </Campo>
   );
 }
 
 export function Hora({ rotulo, valor, onChange }: { rotulo: string; valor: string; onChange: (v: string) => void }) {
+  const id = useId();
   return (
-    <TimeField aria-label={rotulo} className="w-full" hourCycle={24} value={valor ? parseTime(valor) : null} onChange={(v) => onChange(v ? v.toString().slice(0, 5) : "")}>
-      <Label>{rotulo}</Label>
-      <TimeField.Group fullWidth>
-        <TimeField.Input>{(s) => <TimeField.Segment segment={s} />}</TimeField.Input>
-      </TimeField.Group>
-    </TimeField>
+    <Campo rotulo={rotulo} id={id}>
+      <input id={id} type="time" value={valor} onChange={(e) => onChange(e.target.value.slice(0, 5))} />
+    </Campo>
   );
 }
 
 export function Texto({ rotulo, valor, onChange, tipo = "text", dica, className = "", modo, auto }: { rotulo?: string; valor: string; onChange: (v: string) => void; tipo?: string; dica?: string; className?: string; modo?: "numeric" | "decimal"; auto?: string }) {
+  const id = useId();
   return (
-    <TextField aria-label={rotulo ?? dica ?? "Texto"} className={className || "w-full"} type={tipo} value={valor} onChange={onChange}>
-      {rotulo && <Label>{rotulo}</Label>}
-      <Input placeholder={dica} inputMode={modo} autoComplete={auto ?? "off"} />
-    </TextField>
+    <Campo rotulo={rotulo} id={id} className={className}>
+      <input id={id} type={tipo} aria-label={rotulo ? undefined : (dica ?? "Texto")} value={valor} placeholder={dica} inputMode={modo} autoComplete={auto ?? "off"} onChange={(e) => onChange(e.target.value)} />
+    </Campo>
   );
 }
 
 export function Area({ rotulo, valor, onChange, linhas = 3, dica }: { rotulo: string; valor: string; onChange: (v: string) => void; linhas?: number; dica?: string }) {
+  const id = useId();
   return (
-    <TextField aria-label={rotulo} className="w-full" value={valor} onChange={onChange}>
-      <Label>{rotulo}</Label>
-      <TextArea rows={linhas} placeholder={dica} />
-    </TextField>
+    <Campo rotulo={rotulo} id={id}>
+      <textarea id={id} rows={linhas} value={valor} placeholder={dica} onChange={(e) => onChange(e.target.value)} />
+    </Campo>
   );
 }
 
 export function Marca({ rotulo, marcado, onChange, desativado, children }: { rotulo?: string; marcado: boolean; onChange: (v: boolean) => void; desativado?: boolean; children?: ReactNode }) {
   return (
-    <Checkbox aria-label={rotulo ?? "Selecionar"} isSelected={marcado} onChange={onChange} isDisabled={desativado}>
-      <Checkbox.Content className="flex items-center gap-2">
-        <Checkbox.Control>
-          <Checkbox.Indicator />
-        </Checkbox.Control>
-        {children}
-      </Checkbox.Content>
-    </Checkbox>
+    <label className="marca-campo">
+      <input type="checkbox" className="chk" aria-label={children ? undefined : (rotulo ?? "Selecionar")} checked={marcado} disabled={desativado} onChange={(e) => onChange(e.target.checked)} />
+      {children}
+    </label>
   );
 }
 
-const TONS: Record<Tom, string> = {
-  neutro: "bg-surface-secondary text-muted",
-  info: "bg-sky-100 text-sky-900",
-  alerta: "bg-amber-100 text-amber-900",
-  ok: "bg-emerald-100 text-emerald-900",
-  bad: "bg-red-100 text-red-900",
-};
+const PILL: Record<Tom, string> = { neutro: "neutro", info: "info", alerta: "alerta", ok: "ok", bad: "bad" };
 export const Etiqueta = ({ tom = "neutro", children, titulo }: { tom?: Tom; children: ReactNode; titulo?: string }) => (
-  <span title={titulo} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${TONS[tom]}`}>{children}</span>
+  <span title={titulo} className={`pill ${PILL[tom]}`}>{children}</span>
 );
 export const Aviso = ({ tom = "info", children }: { tom?: Tom; children: ReactNode }) => (
-  <div role={tom === "bad" ? "alert" : "status"} className={`rounded-2xl p-4 text-sm ${TONS[tom]}`}>{children}</div>
+  <div role={tom === "bad" ? "alert" : "status"} className={`aviso ${tom}`}>{children}</div>
 );
 
-const CORES: Record<string, string> = { ok: "bg-emerald-100 text-emerald-900", bad: "bg-red-200 text-red-900", warn: "bg-yellow-100 text-yellow-900", info: "bg-sky-100 text-sky-900", roxo: "bg-purple-100 text-purple-900", neutro: "bg-slate-200 text-slate-800" };
 export function Cod({ st, cod }: { st: Estado; cod?: string }) {
-  if (!cod) return <span className="text-muted">—</span>;
+  if (!cod) return <span className="muted">—</span>;
   const c = codigo(st, cod);
-  return <span title={c?.nome} className={`inline-block min-w-7 rounded-md px-1.5 py-0.5 text-center text-xs font-semibold ${CORES[c?.cor ?? "neutro"] ?? CORES.neutro}`}>{cod}</span>;
+  return <span title={c?.nome} className={`cod ${c?.cor ?? "neutro"}`}>{cod}</span>;
 }
 
 export const Cartao = ({ titulo, acao, children, className = "" }: { titulo?: ReactNode; acao?: ReactNode; children: ReactNode; className?: string }) => (
-  <section className={`rounded-3xl bg-surface p-4 md:p-5 ${className}`}>
+  <section className={`card ${className}`}>
     {(titulo || acao) && (
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">{titulo}</h2>
+      <div className="card-cab">
+        <h2>{titulo}</h2>
         {acao}
       </div>
     )}
@@ -148,23 +118,23 @@ export const Cartao = ({ titulo, acao, children, className = "" }: { titulo?: Re
 );
 
 export const Titulo = ({ children, sub, acao }: { children: ReactNode; sub?: ReactNode; acao?: ReactNode }) => (
-  <div className="flex flex-wrap items-end justify-between gap-3">
+  <div className="cab">
     <div className="min-w-0">
-      <h1 className="text-2xl font-semibold tracking-tight">{children}</h1>
-      {sub && <p className="text-sm text-muted">{sub}</p>}
+      <h1>{children}</h1>
+      {sub && <p className="muted">{sub}</p>}
     </div>
     {acao}
   </div>
 );
 
-export const Filtros = ({ children }: { children: ReactNode }) => <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{children}</div>;
+export const Filtros = ({ children }: { children: ReactNode }) => <div className="filtros">{children}</div>;
 
 export const Indicadores = ({ itens }: { itens: [string, ReactNode, boolean?][] }) => (
-  <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+  <div className="kpis">
     {itens.map(([r, v, alerta]) => (
-      <div key={r} className={`rounded-3xl p-4 ${alerta ? "bg-amber-100 text-amber-950" : "bg-surface"}`}>
-        <p className="text-xs opacity-70">{r}</p>
-        <p className="text-2xl font-semibold tabular-nums">{v}</p>
+      <div key={r} className={`kpi ${alerta ? "alerta" : ""}`}>
+        <div className="rotulo">{r}</div>
+        <div className="v">{v}</div>
       </div>
     ))}
   </div>
@@ -172,31 +142,23 @@ export const Indicadores = ({ itens }: { itens: [string, ReactNode, boolean?][] 
 
 export function Tabela({ cab, linhas, vazio = "Nada encontrado.", pagina = 100 }: { cab: ReactNode[]; linhas: { key: string; cel: ReactNode[] }[]; vazio?: string; pagina?: number }) {
   const [max, setMax] = useState(pagina);
-  if (!linhas.length) return <p className="py-6 text-center text-sm text-muted">{vazio}</p>;
+  if (!linhas.length) return <p className="vazio">{vazio}</p>;
   return (
     <>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+      <div className="rol">
+        <table className="t">
           <thead>
-            <tr>
-              {cab.map((c, i) => (
-                <th key={i} className="px-2 py-2 text-left text-xs font-medium text-muted whitespace-nowrap">{c}</th>
-              ))}
-            </tr>
+            <tr>{cab.map((c, i) => <th key={i}>{c}</th>)}</tr>
           </thead>
           <tbody>
             {linhas.slice(0, max).map((l) => (
-              <tr key={l.key} className="odd:bg-surface-secondary/60">
-                {l.cel.map((c, i) => (
-                  <td key={i} className="px-2 py-2 align-top first:rounded-l-xl last:rounded-r-xl">{c}</td>
-                ))}
-              </tr>
+              <tr key={l.key}>{l.cel.map((c, i) => <td key={i}>{c}</td>)}</tr>
             ))}
           </tbody>
         </table>
       </div>
       {linhas.length > max && (
-        <Button variant="tertiary" className="mt-3" onPress={() => setMax(max + pagina)}>
+        <Button variant="secondary" className="mt-3" onPress={() => setMax(max + pagina)}>
           Mostrar mais ({linhas.length - max} restantes)
         </Button>
       )}
@@ -205,9 +167,9 @@ export function Tabela({ cab, linhas, vazio = "Nada encontrado.", pagina = 100 }
 }
 
 export const Abas = ({ itens, atual, onChange }: { itens: Opcao[]; atual: string; onChange: (v: string) => void }) => (
-  <div role="tablist" className="flex gap-1 overflow-x-auto rounded-full bg-surface-secondary p-1">
+  <div role="tablist" className="abas">
     {itens.map((o) => (
-      <button key={o.id} role="tab" aria-selected={o.id === atual} onClick={() => onChange(o.id)} className="rounded-full px-4 py-1.5 text-sm whitespace-nowrap text-muted aria-selected:bg-surface aria-selected:text-foreground aria-selected:shadow-sm">
+      <button key={o.id} role="tab" aria-selected={o.id === atual} className={o.id === atual ? "ativo" : ""} onClick={() => onChange(o.id)}>
         {o.rotulo}
       </button>
     ))}
@@ -220,11 +182,11 @@ export function BuscaPessoa({ rotulo, pessoas, valor, onChange }: { rotulo: stri
   const escolhida = pessoas.find((p) => p.mat === valor);
   if (escolhida)
     return (
-      <div className="flex flex-col gap-1">
-        <span className="text-sm font-medium">{rotulo}</span>
-        <div className="flex items-center justify-between gap-2 rounded-2xl bg-surface-secondary px-3 py-2 text-sm">
-          <span><b>{escolhida.mat}</b> · {escolhida.nome}</span>
-          <Button size="sm" variant="ghost" onPress={() => { onChange(""); setQ(""); }}>Trocar</Button>
+      <div className="campo">
+        <span>{rotulo}</span>
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--line)] bg-surface-secondary px-3 py-1.5 text-sm font-normal text-foreground">
+          <span><b className="mat">{escolhida.mat}</b> · {escolhida.nome}</span>
+          <Button size="sm" variant="secondary" onPress={() => { onChange(""); setQ(""); }}>Trocar</Button>
         </div>
       </div>
     );
@@ -233,11 +195,11 @@ export function BuscaPessoa({ rotulo, pessoas, valor, onChange }: { rotulo: stri
     <div className="flex flex-col gap-1">
       <Texto rotulo={rotulo} valor={q} onChange={setQ} dica="Matrícula ou nome" />
       {achados.map((p) => (
-        <button type="button" key={p.mat} onClick={() => onChange(p.mat)} className="rounded-xl px-3 py-2 text-left text-sm hover:bg-surface-secondary">
-          <b>{p.mat}</b> · {p.nome} {p.extra && <span className="text-muted">({p.extra})</span>}
+        <button type="button" key={p.mat} onClick={() => onChange(p.mat)} className="rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-secondary">
+          <b className="mat">{p.mat}</b> · {p.nome} {p.extra && <span className="muted">({p.extra})</span>}
         </button>
       ))}
-      {q.trim() && !achados.length && <p className="px-3 text-sm text-muted">Nenhum colaborador encontrado.</p>}
+      {q.trim() && !achados.length && <p className="px-3 text-sm muted">Nenhum colaborador encontrado.</p>}
     </div>
   );
 }
@@ -273,10 +235,8 @@ function Formulario({ p }: { p: Pedido }) {
   }
   return (
     <>
-      <Modal.Header>
-        <Modal.Heading>{p.titulo}</Modal.Heading>
-      </Modal.Header>
-      <Modal.Body className="flex flex-col gap-3 text-sm">
+      <h2 id="janela-titulo">{p.titulo}</h2>
+      <div className="flex flex-col gap-3 text-sm">
         {p.corpo}
         {p.campos?.map((c) => {
           if (c.tipo === "escolha") return <Escolha key={c.k} rotulo={c.rotulo} opcoes={c.opcoes} vazio={c.vazio} valor={v[c.k] ?? ""} onChange={por(c.k)} />;
@@ -292,11 +252,11 @@ function Formulario({ p }: { p: Pedido }) {
           if (c.tipo === "lista") {
             const sel = (v[c.k] ?? "").split(",").filter(Boolean);
             return (
-              <div key={c.k} className="flex flex-col gap-2">
+              <div key={c.k} className="flex flex-col gap-1">
                 <Marca rotulo="Marcar todos" marcado={sel.length === c.opcoes.length} onChange={(x) => por(c.k)(x ? c.opcoes.map((o) => o.id).join(",") : "")}>
                   <b>{c.rotulo} (marcar todos)</b>
                 </Marca>
-                <div className="flex max-h-48 flex-col gap-2 overflow-y-auto">
+                <div className="flex max-h-48 flex-col overflow-y-auto">
                   {c.opcoes.map((o) => (
                     <Marca key={o.id} rotulo={o.rotulo} marcado={sel.includes(o.id)} onChange={(x) => por(c.k)((x ? [...sel, o.id] : sel.filter((i) => i !== o.id)).join(","))}>
                       <span>{o.rotulo}</span>
@@ -308,24 +268,53 @@ function Formulario({ p }: { p: Pedido }) {
           }
           return <Texto key={c.k} rotulo={c.rotulo} valor={v[c.k] ?? ""} onChange={por(c.k)} dica={c.dica} />;
         })}
-      </Modal.Body>
-      <Modal.Footer>
-        <Button variant="tertiary" onPress={() => abrirJanela(null)}>{p.aoConfirmar ? "Cancelar" : "Fechar"}</Button>
+      </div>
+      <div className="rodape-acoes justify-end!">
+        <Button variant="secondary" onPress={() => abrirJanela(null)}>{p.aoConfirmar ? "Cancelar" : "Fechar"}</Button>
         {p.aoConfirmar && (
           <Button variant={p.perigo ? "danger" : "primary"} isDisabled={ocupado} onPress={confirmar}>{p.ok ?? "Confirmar"}</Button>
         )}
-      </Modal.Footer>
+      </div>
     </>
   );
 }
 
 export function Janela() {
   const p = useSyncExternalStore((f) => (ouvintes.add(f), () => void ouvintes.delete(f)), () => pedido, () => null);
+  useEffect(() => {
+    if (!p) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && abrirJanela(null);
+    addEventListener("keydown", esc);
+    document.body.style.overflow = "hidden";
+    return () => {
+      removeEventListener("keydown", esc);
+      document.body.style.overflow = "";
+    };
+  }, [p]);
+  if (!p) return null;
   return (
-    <Modal.Backdrop isOpen={!!p} onOpenChange={(aberto) => !aberto && abrirJanela(null)}>
-      <Modal.Container scroll="inside">
-        <Modal.Dialog aria-label={p?.titulo ?? "Janela"}>{p && <Formulario key={p.n} p={p} />}</Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+    <div className="fundo" onClick={() => abrirJanela(null)}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="janela-titulo" onClick={(e) => e.stopPropagation()}>
+        <Formulario key={p.n} p={p} />
+      </div>
+    </div>
+  );
+}
+
+/** Folha que sobe de baixo (celular) ou janela central (computador), para menus. */
+export function Folha({ aberta, aoFechar, titulo, children }: { aberta: boolean; aoFechar: () => void; titulo: string; children: ReactNode }) {
+  useEffect(() => {
+    if (!aberta) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && aoFechar();
+    addEventListener("keydown", esc);
+    return () => removeEventListener("keydown", esc);
+  }, [aberta, aoFechar]);
+  if (!aberta) return null;
+  return (
+    <div className="fundo" onClick={aoFechar}>
+      <div className="modal folha-menu" role="dialog" aria-modal="true" aria-label={titulo} onClick={(e) => e.stopPropagation()}>
+        {children}
+      </div>
+    </div>
   );
 }

@@ -38,12 +38,12 @@ export function PainelRH(t: Tela) {
       </Cartao>
       <div className="grid gap-4 lg:grid-cols-2">
         <Cartao titulo="Presença por lote na competência">
-          <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">
+          <div className="barras max-h-80 overflow-y-auto">
             {pres.sort((a, b) => a.lote.localeCompare(b.lote)).map((p) => (
-              <div key={p.lote} className="grid grid-cols-[5rem_1fr_3.5rem] items-center gap-2 text-sm">
+              <div key={p.lote} className="barra">
                 <span>Lote {p.lote}</span>
-                <div className="h-2 rounded-full bg-surface-secondary"><div className="h-2 rounded-full bg-emerald-500" style={{ width: `${p.pct}%` }} /></div>
-                <span className="text-right tabular-nums">{p.pct.toFixed(1)}%</span>
+                <div className="trilho"><div className="ench" style={{ width: `${p.pct}%` }} /></div>
+                <span className="num text-right">{p.pct.toFixed(1)}%</span>
               </div>
             ))}
           </div>

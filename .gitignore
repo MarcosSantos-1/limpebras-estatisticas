@@ -1,5 +1,6 @@
 # Protótipo com dados reais de funcionários: nunca versionar (LGPD)
 /index.html
+/assets/index.html
 
 node_modules/
 .next/

@@ -1,10 +1,10 @@
 // Guarda as telas do app para abrirem sem sinal. Dados da API nunca vão para o cache.
-const CACHE = "estatistica-v2";
+const CACHE = "estatistica-v3";
 const TELAS = ["/"];
 
 async function preparar() {
   const cache = await caches.open(CACHE);
-  const arquivos = new Set(["/manifest.webmanifest", "/icons/icon-192.png"]);
+  const arquivos = new Set(["/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png", "/logotipo.png"]);
   for (const tela of TELAS) {
     const resposta = await fetch(tela, { cache: "reload" });
     if (!resposta.ok) throw new Error(`falha ao guardar ${tela}`);
@@ -50,6 +50,6 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
   if (e.request.mode === "navigate") e.respondWith(redePrimeiro(e.request));
-  else if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/"))
+  else if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/") || url.pathname === "/logotipo.png")
     e.respondWith(cachePrimeiro(e.request));
 });

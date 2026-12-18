@@ -34,14 +34,14 @@ export function Recebidos(t: Tela) {
       <Abas atual={f} onChange={(v) => mudar(rota, { f: v })} itens={[{ id: "todos", rotulo: `Todos (${todos.length})` }, { id: "nao", rotulo: "Não lidos" }, { id: "lidos", rotulo: "Lidos" }]} />
       <Cartao>
         {lista.length ? (
-          <ul className="flex flex-col gap-1">
+          <ul className="flex flex-col gap-2">
             {lista.map((c) => {
               const lido = !!comDest(c, u.mat)!.lido;
               return (
                 <li key={c.id}>
-                  <button onClick={() => ir("com-ver", { id: c.id })} className={`w-full rounded-2xl p-3 text-left ${lido ? "hover:bg-surface-secondary" : "bg-sky-50"}`}>
-                    <span className="flex items-center justify-between gap-2"><b className="text-sm">{c.titulo}</b>{!lido && <Etiqueta tom="info">Não lido</Etiqueta>}</span>
-                    <span className="text-xs text-muted">{c.remNome} · {COM_ROT[c.remPerfil]} · {fmtEm(c.em)}{c.anexos.length ? ` · ${c.anexos.length} anexo(s)` : ""}</span>
+                  <button onClick={() => ir("com-ver", { id: c.id })} className={`com-item ${lido ? "" : "nao-lido"}`}>
+                    <span className="flex items-start justify-between gap-2"><b>{c.titulo}</b>{!lido && <span className="pill turq">Não lido</span>}</span>
+                    <span className="pequeno muted">{c.remNome} · {COM_ROT[c.remPerfil]} · {fmtEm(c.em)}{c.anexos.length ? ` · ${c.anexos.length} anexo(s)` : ""}</span>
                   </button>
                 </li>
               );
@@ -79,9 +79,9 @@ export function VerComunicado(t: Tela) {
       </div>
       <Cartao>
         <p className="text-xs text-muted">{comCod(c)}</p>
-        <h2 className="text-lg font-semibold">{c.titulo}</h2>
-        <p className="text-xs text-muted">{c.remNome} · {COM_ROT[c.remPerfil]} · {fmtEm(c.em)}</p>
-        <p className="mt-4 text-sm whitespace-pre-wrap">{c.texto || "Comunicado somente com arquivo."}</p>
+        <h2>{c.titulo}</h2>
+        <p className="pequeno muted">{c.remNome} · {COM_ROT[c.remPerfil]} · {fmtEm(c.em)}</p>
+        <p className="com-texto mt-4">{c.texto || "Comunicado somente com arquivo."}</p>
         {c.anexos.length > 0 && (
           <ul className="mt-4 flex flex-col gap-2">
             {c.anexos.map((a) => (
