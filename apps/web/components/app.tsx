@@ -210,7 +210,7 @@ function Login() {
             Matrícula
             <span className="campo-icone">
               <UserRound size={17} />
-              <input value={mat} onChange={(e) => setMat(e.target.value.trim())} inputMode="numeric" autoComplete="username" required />
+              <input value={mat} onChange={(e) => setMat(e.target.value.trim())} inputMode="text" autoCapitalize="none" autoCorrect="off" autoComplete="username" required />
             </span>
           </label>
           {aba === "primeiro" && (
