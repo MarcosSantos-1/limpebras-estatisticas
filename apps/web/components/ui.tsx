@@ -1,30 +1,108 @@
 "use client";
 
-/* Componentes com o visual do protótipo aprovado pelo RH (index.html): campos, botões, cartões, etiquetas e janelas.
-   Seleção, data e hora usam os controles do próprio aparelho, como no protótipo: no celular abrem o seletor do sistema. */
+/* Componentes do app: botões com ícone e efeitos, campos do HeroUI (seleção, data e hora sem controles nativos),
+   cartões, indicadores, tabelas que viram cartões no celular, janelas, folhas e esqueletos de carregamento. */
 
+import { Calendar, DateField, DatePicker, Label, ListBox, Select, TimeField } from "@heroui/react";
+import { parseDate, parseTime } from "@internationalized/date";
 import { type Tom, buscaCasa, codigo, type Estado } from "@limpebras/domain";
-import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  AlertTriangle, ArrowLeft, BarChart3, Bell, CalendarCheck, CalendarDays, Check, CheckCheck, CheckCircle2, ChevronDown, ClipboardCheck, Clock, Copy, Download, ExternalLink, Eye, FileSpreadsheet, FileText, History, Hourglass, Info, KeyRound, Loader2, Lock, LogIn, LogOut, type LucideIcon,
+  MailCheck, MapPin, Megaphone, MessageSquare, Pencil, PartyPopper, Paperclip, Phone, Plus, Receipt, RefreshCw, Save, Search, Send, ShieldAlert, Smartphone, Sparkles, Trash2, TreePalm, Undo2, Unlock, UserCog, Users, X, XCircle, Inbox,
+} from "lucide-react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 export type Opcao = { id: string; rotulo: string };
 
+/* ---------- ícones escolhidos pelo texto, para os botões, cartões e indicadores ganharem ícone sem repetir código ---------- */
+const TEMAS: [RegExp, LucideIcon][] = [
+  [/importar|anexar|enviar arquivo|enviando arquivo|planilha: /, Paperclip],
+  [/pdf/, FileText],
+  [/excel|xlsx|planilha/, FileSpreadsheet],
+  [/baixar|exportar|download/, Download],
+  [/salvar/, Save],
+  [/marcar todas/, CheckCheck],
+  [/instalar/, Smartphone],
+  [/revisar e enviar|enviar|envio|enviados|enviaram/, Send],
+  [/desbloquear|liberar/, Unlock],
+  [/bloquear/, Lock],
+  [/c[óo]digo/, KeyRound],
+  [/aprova|confirmar|gravar|entendi|criar senha|finalizar|finalizada/, Check],
+  [/devolv|reabrir|reaberta/, Undo2],
+  [/voltar/, ArrowLeft],
+  [/descartar|remover|excluir|cancelar f|apagar/, Trash2],
+  [/cancelar|fechar|encerrar|agora n[ãa]o/, X],
+  [/nov[oa]\b|adicionar|mais uma|cadastrar/, Plus],
+  [/conferir|conferência/, ClipboardCheck],
+  [/preencher|preenchimento/, ClipboardCheck],
+  [/acompanhar|acompanhamento|abrir|ver e|analis/, ExternalLink],
+  [/contato/, Phone],
+  [/observa[çc][ãa]o/, MessageSquare],
+  [/copiar|cabeçalho/, Copy],
+  [/mostrar mais/, ChevronDown],
+  [/alterar|corrigir|registrar|editar/, Pencil],
+  [/tentar de novo|trocar|atualizar/, RefreshCw],
+  [/sair/, LogOut],
+  [/entrar/, LogIn],
+  [/reembolso|solicita/, Receipt],
+  [/colaborador|equipe|destinat|usu[áa]rio|pessoa/, Users],
+  [/lote/, MapPin],
+  [/pend[êe]nc|pendente|aguard|rascunho/, Hourglass],
+  [/alerta|falta|consec|tentativa|bloquead/, AlertTriangle],
+  [/presen[çc]a|an[áa]lise|relat[óo]rio/, BarChart3],
+  [/f[ée]rias/, TreePalm],
+  [/feriado/, PartyPopper],
+  [/hoje|m[êe]s|competência|calend/, CalendarDays],
+  [/hist[óo]rico|audit/, History],
+  [/comunicado/, Megaphone],
+  [/notifica/, Bell],
+  [/leram|lidos|lida/, MailCheck],
+  [/permiss|acesso/, UserCog],
+  [/busca|buscar|procur/, Search],
+  [/conectado|em dia/, CheckCircle2],
+];
+export function iconeDe(texto: string): LucideIcon | undefined {
+  const t = texto.toLowerCase();
+  return TEMAS.find(([r]) => r.test(t))?.[1];
+}
+const textoDe = (n: ReactNode): string => (typeof n === "string" || typeof n === "number" ? String(n) : Array.isArray(n) ? n.map(textoDe).join("") : "");
+
 type Variante = "primary" | "secondary" | "tertiary" | "ghost" | "danger" | "danger-soft";
 export function Button({
-  children, onPress, variant = "primary", size, isDisabled, isIconOnly, fullWidth, className = "", type = "button", ...resto
+  children, onPress, variant = "primary", size, isDisabled, isIconOnly, fullWidth, className = "", type = "button", icone, semIcone, ...resto
 }: {
   children?: ReactNode; onPress?: () => unknown; variant?: Variante; size?: "sm" | "md" | "lg"; isDisabled?: boolean; isIconOnly?: boolean; fullWidth?: boolean;
-  className?: string; type?: "button" | "submit"; "aria-label"?: string;
+  className?: string; type?: "button" | "submit"; icone?: LucideIcon; semIcone?: boolean; "aria-label"?: string;
 }) {
+  const [ocupado, setOcupado] = useState(false);
+  const vivo = useRef(true);
+  useEffect(() => () => void (vivo.current = false), []);
   const v = { primary: "prim", secondary: "", tertiary: "", ghost: "sem-borda", danger: "perigo cheio", "danger-soft": "perigo" }[variant];
   const s = size === "sm" ? "mini" : size === "lg" ? "grande" : "";
+  const Ic = semIcone ? undefined : (icone ?? iconeDe(textoDe(children)));
+  async function clicar() {
+    if (!onPress || ocupado) return;
+    // Ações assíncronas mostram um indicador de espera e não deixam clicar duas vezes.
+    const r = onPress();
+    if (r && typeof (r as Promise<unknown>).then === "function") {
+      setOcupado(true);
+      try {
+        await r;
+      } finally {
+        if (vivo.current) setOcupado(false);
+      }
+    }
+  }
+  const tam = size === "lg" ? 22 : size === "sm" ? 15 : 17;
   return (
-    <button type={type} disabled={isDisabled} onClick={onPress ? () => void onPress() : undefined} className={["btn", v, s, isIconOnly && "icone", fullWidth && "largo", className].filter(Boolean).join(" ")} {...resto}>
+    <button type={type} disabled={isDisabled} aria-busy={ocupado || undefined} onClick={onPress ? () => void clicar() : undefined} className={["btn", v, s, isIconOnly && "icone", fullWidth && "largo", className].filter(Boolean).join(" ")} {...resto}>
+      {ocupado ? <Loader2 size={tam} className="giro" /> : Ic && <Ic size={tam} aria-hidden />}
       {children}
     </button>
   );
 }
 
-/** Rótulo em cima do campo, como no protótipo. */
+/** Rótulo em cima do campo. */
 const Campo = ({ rotulo, id, children, className = "" }: { rotulo?: string; id: string; children: ReactNode; className?: string }) => (
   <div className={`campo ${className}`}>
     {rotulo && <label htmlFor={id}>{rotulo}</label>}
@@ -33,42 +111,85 @@ const Campo = ({ rotulo, id, children, className = "" }: { rotulo?: string; id: 
 );
 
 export function Escolha({ rotulo, valor, opcoes, onChange, vazio, className = "", desativado }: { rotulo?: string; valor: string; opcoes: Opcao[]; onChange: (v: string) => void; vazio?: string; className?: string; desativado?: boolean }) {
-  const id = useId();
+  // O HeroUI não aceita id vazio: "~" representa a opção vazia ("Todos").
+  const lista = vazio ? [{ id: "~", rotulo: vazio }, ...opcoes] : opcoes;
   return (
-    <Campo rotulo={rotulo} id={id} className={className}>
-      <select id={id} aria-label={rotulo ? undefined : (vazio ?? "Escolha")} value={valor} disabled={desativado} onChange={(e) => onChange(e.target.value)}>
-        {(vazio !== undefined || !opcoes.some((o) => o.id === valor)) && <option value="">{vazio ?? "— escolha —"}</option>}
-        {opcoes.map((o) => (
-          <option key={o.id} value={o.id}>{o.rotulo}</option>
-        ))}
-      </select>
-    </Campo>
+    <Select
+      aria-label={rotulo ?? vazio ?? "Escolha"}
+      placeholder={vazio ?? "Escolha"}
+      className={className || "w-full"}
+      isDisabled={desativado}
+      value={valor || (vazio ? "~" : null)}
+      onChange={(v) => onChange(v === "~" || v === null ? "" : String(v))}
+    >
+      {rotulo && <Label>{rotulo}</Label>}
+      <Select.Trigger>
+        <Select.Value />
+        <Select.Indicator />
+      </Select.Trigger>
+      <Select.Popover>
+        <ListBox>
+          {lista.map((o) => (
+            <ListBox.Item key={o.id} id={o.id} textValue={o.rotulo}>
+              {o.rotulo}
+              <ListBox.ItemIndicator />
+            </ListBox.Item>
+          ))}
+        </ListBox>
+      </Select.Popover>
+    </Select>
   );
 }
 
 export function Data({ rotulo, valor, onChange, max, min, className = "" }: { rotulo?: string; valor: string; onChange: (v: string) => void; max?: string; min?: string; className?: string }) {
-  const id = useId();
+  const limites = { maxValue: max ? parseDate(max) : undefined, minValue: min ? parseDate(min) : undefined };
   return (
-    <Campo rotulo={rotulo} id={id} className={className}>
-      <input id={id} type="date" aria-label={rotulo ? undefined : "Data"} value={valor} max={max} min={min} onChange={(e) => e.target.value && onChange(e.target.value)} />
-    </Campo>
+    <DatePicker aria-label={rotulo ?? "Data"} className={className || "w-full"} value={valor ? parseDate(valor) : null} onChange={(v) => v && onChange(v.toString())} {...limites}>
+      {rotulo && <Label>{rotulo}</Label>}
+      <DateField.Group fullWidth>
+        <DateField.Input>{(s) => <DateField.Segment segment={s} />}</DateField.Input>
+        <DateField.Suffix>
+          <DatePicker.Trigger>
+            <DatePicker.TriggerIndicator />
+          </DatePicker.Trigger>
+        </DateField.Suffix>
+      </DateField.Group>
+      <DatePicker.Popover>
+        <Calendar aria-label="Escolher o dia" {...limites}>
+          <Calendar.Header>
+            <Calendar.NavButton slot="previous" />
+            <Calendar.Heading />
+            <Calendar.NavButton slot="next" />
+          </Calendar.Header>
+          <Calendar.Grid>
+            <Calendar.GridHeader>{(d) => <Calendar.HeaderCell>{d}</Calendar.HeaderCell>}</Calendar.GridHeader>
+            <Calendar.GridBody>{(d) => <Calendar.Cell date={d} />}</Calendar.GridBody>
+          </Calendar.Grid>
+        </Calendar>
+      </DatePicker.Popover>
+    </DatePicker>
   );
 }
 
 export function Hora({ rotulo, valor, onChange }: { rotulo: string; valor: string; onChange: (v: string) => void }) {
-  const id = useId();
   return (
-    <Campo rotulo={rotulo} id={id}>
-      <input id={id} type="time" value={valor} onChange={(e) => onChange(e.target.value.slice(0, 5))} />
-    </Campo>
+    <TimeField aria-label={rotulo} className="w-full" hourCycle={24} value={valor ? parseTime(valor) : null} onChange={(v) => onChange(v ? v.toString().slice(0, 5) : "")}>
+      <Label>{rotulo}</Label>
+      <TimeField.Group fullWidth>
+        <TimeField.Input>{(s) => <TimeField.Segment segment={s} />}</TimeField.Input>
+      </TimeField.Group>
+    </TimeField>
   );
 }
 
-export function Texto({ rotulo, valor, onChange, tipo = "text", dica, className = "", modo, auto }: { rotulo?: string; valor: string; onChange: (v: string) => void; tipo?: string; dica?: string; className?: string; modo?: "numeric" | "decimal"; auto?: string }) {
+export function Texto({ rotulo, valor, onChange, tipo = "text", dica, className = "", modo, auto, icone: Ic }: { rotulo?: string; valor: string; onChange: (v: string) => void; tipo?: string; dica?: string; className?: string; modo?: "numeric" | "decimal"; auto?: string; icone?: LucideIcon }) {
   const id = useId();
   return (
     <Campo rotulo={rotulo} id={id} className={className}>
-      <input id={id} type={tipo} aria-label={rotulo ? undefined : (dica ?? "Texto")} value={valor} placeholder={dica} inputMode={modo} autoComplete={auto ?? "off"} onChange={(e) => onChange(e.target.value)} />
+      <div className={Ic ? "campo-icone" : undefined}>
+        {Ic && <Ic size={17} aria-hidden />}
+        <input id={id} type={tipo} aria-label={rotulo ? undefined : (dica ?? "Texto")} value={valor} placeholder={dica} inputMode={modo} autoComplete={auto ?? "off"} onChange={(e) => onChange(e.target.value)} />
+      </div>
     </Campo>
   );
 }
@@ -92,12 +213,19 @@ export function Marca({ rotulo, marcado, onChange, desativado, children }: { rot
 }
 
 const PILL: Record<Tom, string> = { neutro: "neutro", info: "info", alerta: "alerta", ok: "ok", bad: "bad" };
+const ICONE_TOM: Record<Tom, LucideIcon> = { neutro: Info, info: Info, alerta: AlertTriangle, ok: CheckCircle2, bad: XCircle };
 export const Etiqueta = ({ tom = "neutro", children, titulo }: { tom?: Tom; children: ReactNode; titulo?: string }) => (
   <span title={titulo} className={`pill ${PILL[tom]}`}>{children}</span>
 );
-export const Aviso = ({ tom = "info", children }: { tom?: Tom; children: ReactNode }) => (
-  <div role={tom === "bad" ? "alert" : "status"} className={`aviso ${tom}`}>{children}</div>
-);
+export const Aviso = ({ tom = "info", children }: { tom?: Tom; children: ReactNode }) => {
+  const Ic = ICONE_TOM[tom];
+  return (
+    <div role={tom === "bad" ? "alert" : "status"} className={`aviso ${tom}`}>
+      <span className="aviso-ic"><Ic size={18} aria-hidden /></span>
+      <div className="aviso-tx">{children}</div>
+    </div>
+  );
+};
 
 export function Cod({ st, cod }: { st: Estado; cod?: string }) {
   if (!cod) return <span className="muted">—</span>;
@@ -105,23 +233,29 @@ export function Cod({ st, cod }: { st: Estado; cod?: string }) {
   return <span title={c?.nome} className={`cod ${c?.cor ?? "neutro"}`}>{cod}</span>;
 }
 
-export const Cartao = ({ titulo, acao, children, className = "" }: { titulo?: ReactNode; acao?: ReactNode; children: ReactNode; className?: string }) => (
-  <section className={`card ${className}`}>
-    {(titulo || acao) && (
-      <div className="card-cab">
-        <h2>{titulo}</h2>
-        {acao}
-      </div>
-    )}
-    {children}
-  </section>
-);
+export const Cartao = ({ titulo, acao, children, className = "", icone }: { titulo?: ReactNode; acao?: ReactNode; children: ReactNode; className?: string; icone?: LucideIcon }) => {
+  const Ic = icone ?? (typeof titulo === "string" ? (iconeDe(titulo) ?? Sparkles) : Sparkles);
+  return (
+    <section className={`card ${className}`}>
+      {(titulo || acao) && (
+        <div className="card-cab">
+          <h2>
+            <span className="icone-tit"><Ic size={17} aria-hidden /></span>
+            {titulo}
+          </h2>
+          {acao}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+};
 
 export const Titulo = ({ children, sub, acao }: { children: ReactNode; sub?: ReactNode; acao?: ReactNode }) => (
   <div className="cab">
     <div className="min-w-0">
       <h1>{children}</h1>
-      {sub && <p className="muted">{sub}</p>}
+      {sub && <p className="muted mt-1">{sub}</p>}
     </div>
     {acao}
   </div>
@@ -129,20 +263,41 @@ export const Titulo = ({ children, sub, acao }: { children: ReactNode; sub?: Rea
 
 export const Filtros = ({ children }: { children: ReactNode }) => <div className="filtros">{children}</div>;
 
+const TONS_KPI = ["k-azul", "k-violeta", "k-verde", "k-ambar", "k-rosa"];
+function tomKpi(rotulo: string, i: number, alerta?: boolean) {
+  const r = rotulo.toLowerCase();
+  if (alerta) return /falta|consec|tentativa|devolv/.test(r) ? "k-rosa" : "k-ambar";
+  if (/enviad|enviaram|leram|final/.test(r)) return "k-verde";
+  if (/colab|lotes|destinat/.test(r)) return "k-azul";
+  if (/aguard|acomp|reemb/.test(r)) return "k-violeta";
+  return TONS_KPI[i % TONS_KPI.length]!;
+}
 export const Indicadores = ({ itens }: { itens: [string, ReactNode, boolean?][] }) => (
   <div className="kpis">
-    {itens.map(([r, v, alerta]) => (
-      <div key={r} className={`kpi ${alerta ? "alerta" : ""}`}>
-        <div className="rotulo">{r}</div>
-        <div className="v">{v}</div>
-      </div>
-    ))}
+    {itens.map(([r, v, alerta], i) => {
+      const Ic = iconeDe(r) ?? BarChart3;
+      return (
+        <div key={r} className={`kpi ${tomKpi(r, i, alerta)} ${alerta ? "alerta" : ""}`}>
+          <span className="ic"><Ic size={18} aria-hidden /></span>
+          <div className="rotulo">{r}</div>
+          <div className="v">{v}</div>
+        </div>
+      );
+    })}
   </div>
 );
 
+export const Vazio = ({ children, icone: Ic = Inbox }: { children: ReactNode; icone?: LucideIcon }) => (
+  <div className="vazio">
+    <span className="ic-vazio"><Ic size={26} aria-hidden /></span>
+    <p>{children}</p>
+  </div>
+);
+
+/** No computador é uma tabela; no celular cada linha vira um cartão com os rótulos ao lado, sem rolagem lateral. */
 export function Tabela({ cab, linhas, vazio = "Nada encontrado.", pagina = 100 }: { cab: ReactNode[]; linhas: { key: string; cel: ReactNode[] }[]; vazio?: string; pagina?: number }) {
   const [max, setMax] = useState(pagina);
-  if (!linhas.length) return <p className="vazio">{vazio}</p>;
+  if (!linhas.length) return <Vazio>{vazio}</Vazio>;
   return (
     <>
       <div className="rol">
@@ -152,7 +307,7 @@ export function Tabela({ cab, linhas, vazio = "Nada encontrado.", pagina = 100 }
           </thead>
           <tbody>
             {linhas.slice(0, max).map((l) => (
-              <tr key={l.key}>{l.cel.map((c, i) => <td key={i}>{c}</td>)}</tr>
+              <tr key={l.key}>{l.cel.map((c, i) => <td key={i} data-label={typeof cab[i] === "string" ? cab[i] : ""}>{c}</td>)}</tr>
             ))}
           </tbody>
         </table>
@@ -184,7 +339,7 @@ export function BuscaPessoa({ rotulo, pessoas, valor, onChange }: { rotulo: stri
     return (
       <div className="campo">
         <span>{rotulo}</span>
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--line)] bg-surface-secondary px-3 py-1.5 text-sm font-normal text-foreground">
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface2)] px-3 py-1.5 text-sm font-normal">
           <span><b className="mat">{escolhida.mat}</b> · {escolhida.nome}</span>
           <Button size="sm" variant="secondary" onPress={() => { onChange(""); setQ(""); }}>Trocar</Button>
         </div>
@@ -193,13 +348,28 @@ export function BuscaPessoa({ rotulo, pessoas, valor, onChange }: { rotulo: stri
   const achados = q.trim() ? pessoas.filter((p) => buscaCasa(p.mat, p.nome, q)).slice(0, 8) : [];
   return (
     <div className="flex flex-col gap-1">
-      <Texto rotulo={rotulo} valor={q} onChange={setQ} dica="Matrícula ou nome" />
+      <Texto rotulo={rotulo} valor={q} onChange={setQ} dica="Matrícula ou nome" icone={Search} />
       {achados.map((p) => (
-        <button type="button" key={p.mat} onClick={() => onChange(p.mat)} className="rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-secondary">
+        <button type="button" key={p.mat} onClick={() => onChange(p.mat)} className="rounded-xl px-3 py-2 text-left text-sm transition hover:bg-[var(--azul-claro)]">
           <b className="mat">{p.mat}</b> · {p.nome} {p.extra && <span className="muted">({p.extra})</span>}
         </button>
       ))}
       {q.trim() && !achados.length && <p className="px-3 text-sm muted">Nenhum colaborador encontrado.</p>}
+    </div>
+  );
+}
+
+/* ---------- esqueletos de carregamento ---------- */
+export const Esqueleto = ({ className = "" }: { className?: string }) => <div className={`skel ${className}`} aria-hidden />;
+export function TelaEsqueleto() {
+  return (
+    <div className="skel-tela" role="status" aria-label="Carregando">
+      <Esqueleto className="titulo-s" />
+      <div className="kpis">
+        {[0, 1, 2, 3].map((i) => <Esqueleto key={i} className="kpi-s" />)}
+      </div>
+      <Esqueleto className="card-s" />
+      <Esqueleto className="card-s" />
     </div>
   );
 }
@@ -233,9 +403,13 @@ function Formulario({ p }: { p: Pedido }) {
     setOcupado(false);
     if (n === serie && r !== false && !(r && typeof r === "object" && "erro" in r && r.erro)) abrirJanela(null);
   }
+  const Ic = p.perigo ? AlertTriangle : (iconeDe(p.titulo) ?? (p.campos?.length ? Pencil : Info));
   return (
     <>
-      <h2 id="janela-titulo">{p.titulo}</h2>
+      <div className="modal-cab">
+        <span className="icone-tit"><Ic size={22} aria-hidden /></span>
+        <h2 id="janela-titulo" className="text-lg">{p.titulo}</h2>
+      </div>
       <div className="flex flex-col gap-3 text-sm">
         {p.corpo}
         {p.campos?.map((c) => {
@@ -269,10 +443,10 @@ function Formulario({ p }: { p: Pedido }) {
           return <Texto key={c.k} rotulo={c.rotulo} valor={v[c.k] ?? ""} onChange={por(c.k)} dica={c.dica} />;
         })}
       </div>
-      <div className="rodape-acoes justify-end!">
-        <Button variant="secondary" onPress={() => abrirJanela(null)}>{p.aoConfirmar ? "Cancelar" : "Fechar"}</Button>
+      <div className="rodape-acoes" style={{ justifyContent: "flex-end" }}>
+        <Button variant="secondary" icone={X} onPress={() => abrirJanela(null)}>{p.aoConfirmar ? "Cancelar" : "Fechar"}</Button>
         {p.aoConfirmar && (
-          <Button variant={p.perigo ? "danger" : "primary"} isDisabled={ocupado} onPress={confirmar}>{p.ok ?? "Confirmar"}</Button>
+          <Button variant={p.perigo ? "danger" : "primary"} icone={p.perigo ? Trash2 : Check} isDisabled={ocupado} onPress={confirmar}>{p.ok ?? "Confirmar"}</Button>
         )}
       </div>
     </>
@@ -294,7 +468,7 @@ export function Janela() {
   if (!p) return null;
   return (
     <div className="fundo" onClick={() => abrirJanela(null)}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="janela-titulo" onClick={(e) => e.stopPropagation()}>
+      <div className={`modal ${p.perigo ? "perigo" : ""}`} role="dialog" aria-modal="true" aria-labelledby="janela-titulo" onClick={(e) => e.stopPropagation()}>
         <Formulario key={p.n} p={p} />
       </div>
     </div>
@@ -315,6 +489,30 @@ export function Folha({ aberta, aoFechar, titulo, children }: { aberta: boolean;
       <div className="modal folha-menu" role="dialog" aria-modal="true" aria-label={titulo} onClick={(e) => e.stopPropagation()}>
         {children}
       </div>
+    </div>
+  );
+}
+
+/* ---------- avisos flutuantes ---------- */
+export type AvisoTela = { texto: string; tom: "ok" | "bad" | "info" | "alerta"; n: number; titulo?: string };
+const ICONE_TOAST = { ok: CheckCircle2, bad: XCircle, info: Bell, alerta: AlertTriangle } as const;
+export function Toasts({ itens, aoFechar }: { itens: AvisoTela[]; aoFechar: (n: number) => void }) {
+  if (!itens.length) return null;
+  return (
+    <div className="toasts" aria-live="polite">
+      {itens.map((a) => {
+        const Ic = ICONE_TOAST[a.tom];
+        return (
+          <div key={a.n} role={a.tom === "bad" ? "alert" : "status"} className={`toast ${a.tom}`} onClick={() => aoFechar(a.n)}>
+            <span className="t-ic"><Ic size={19} aria-hidden /></span>
+            <span className="t-tx">
+              {a.titulo && <small>{a.titulo}</small>}
+              {a.texto}
+            </span>
+            <span className="t-bar" style={{ animationDuration: a.tom === "bad" ? "6s" : "4s" }} />
+          </div>
+        );
+      })}
     </div>
   );
 }

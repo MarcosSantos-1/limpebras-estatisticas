@@ -22,10 +22,10 @@ export type Loja = {
   hoje: string;
   pendentes: number;
   rejeitadas: Envio[];
-  aviso: { texto: string; tom: "ok" | "bad"; n: number } | null;
+  avisos: { texto: string; tom: "ok" | "bad" | "info" | "alerta"; n: number; titulo?: string }[];
 };
 
-const inicial: Loja = { situacao: "carregando", eu: null, estado: null, hoje: "", pendentes: 0, rejeitadas: [], aviso: null };
+const inicial: Loja = { situacao: "carregando", eu: null, estado: null, hoje: "", pendentes: 0, rejeitadas: [], avisos: [] };
 let loja = inicial;
 const ouvintes = new Set<() => void>();
 function definir(p: Partial<Loja>) {
@@ -40,12 +40,13 @@ export const useLoja = () =>
   );
 
 let nAviso = 0;
-export function avisar(texto: string, tom: "ok" | "bad" = "ok") {
+export function avisar(texto: string, tom: "ok" | "bad" | "info" | "alerta" = "ok", titulo?: string) {
   if (!texto) return;
   const n = ++nAviso;
-  definir({ aviso: { texto, tom, n } });
-  setTimeout(() => loja.aviso?.n === n && definir({ aviso: null }), tom === "bad" ? 6000 : 3500);
+  definir({ avisos: [...loja.avisos.slice(-2), { texto, tom, n, titulo }] });
+  setTimeout(() => fecharAviso(n), tom === "bad" ? 6000 : 4000);
 }
+export const fecharAviso = (n: number) => definir({ avisos: loja.avisos.filter((a) => a.n !== n) });
 
 class SemRede extends Error {}
 export async function pedir<T = Record<string, unknown>>(caminho: string, corpo?: unknown): Promise<{ status: number; dados: T & { erro?: string } }> {

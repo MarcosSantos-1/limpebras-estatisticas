@@ -9,6 +9,9 @@
     "icons": "node scripts/icons.mjs"
   },
   "dependencies": {
+    "@heroui/react": "^3.2.9",
+    "@heroui/styles": "^3.2.9",
+    "@internationalized/date": "^3.12.4",
     "@limpebras/domain": "workspace:^",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
@@ -18,6 +21,7 @@
     "lucide-react": "^1.91.0",
     "next": "^16.5.1",
     "react": "^19.3.1",
+    "react-aria-components": "^1.23.0",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {

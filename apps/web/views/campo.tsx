@@ -4,12 +4,17 @@ import {
   type Itens, type Lote, DSEM, DSEM_L, EDITAVEL, STATUS, afastadoDe, alertasColab, alertasDia, atestadoDe, bloqueioEnvio, codigo, colabsLote, compDe, consultaGer, coordResp, diaSemana, diasComp, emAbandono, encarregadosDe, est, feriado, feriasDe, fmt, fmtEm, fmtL, folgaPrevista, inicioSuspensao, lote as acharLote, lotesCoordResp, lotesEnc, lotesFiscal, nomeU, podeEncDecidir, podeFiscalEditar, problemas, resumoDias, statusDia, txtFolga, vermelho,
 } from "@limpebras/domain";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { CalendarDays as IcCal, CheckCircle2, PartyPopper as IcFesta, Sun } from "lucide-react";
 import { Aviso, Button, Cartao, Cod, Data, Escolha, Etiqueta, Filtros, Hora, Indicadores, Marca, Tabela, Texto, Titulo, abrirJanela, campoMotivo } from "@/components/ui";
 import { agir, avisar } from "@/lib/loja";
 import { ir } from "@/lib/rota";
 import { BlocoAlerta, CartaoAlertas, HistoricoDia, SemAcesso, SemLote, SeletorLote, Status, type Tela, TiraDias, compAtual, loteDaRota, mudar, opcoesComp, opcoesLote, opcoesUsuarios, orientadorDe, resumoAlertas } from "./comum";
 
 const primeiro = (nome: string) => nome.split(" ")[0];
+const saudacao = () => {
+  const h = new Date().getHours();
+  return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
+};
 
 export function PainelOrientador(t: Tela) {
   const { st, u, hoje, rota } = t;
@@ -25,12 +30,26 @@ export function PainelOrientador(t: Tela) {
   return (
     <>
       <Titulo sub={`Competência ${c.rotulo}`} acao={lotes.length > 1 ? <div className="w-60"><SeletorLote t={t} lotes={lotes} atual={L.id} /></div> : <Etiqueta tom="info">Lote {L.id} · {L.nome}</Etiqueta>}>
-        Olá, {primeiro(u.nome)}
+        {saudacao()}, {primeiro(u.nome)}
       </Titulo>
       <Indicadores itens={[["Colaboradores", colabsLote(st, L.id).length], ["Dias enviados", `${r.enviados} / ${r.total}`], ["Pendentes", r.pend + r.rasc, r.pend + r.rasc > 0], ["Devolvidas", r.dev, r.dev > 0]]} />
-      <Cartao titulo={`Hoje, ${fmtL(hoje)}`} acao={<Status s={statusDia(st, L.id, hoje, hoje)} />}>
-        <Button size="lg" className="w-full sm:w-auto" onPress={() => abrir(hoje)}>Preencher estatística de hoje</Button>
-      </Cartao>
+      <section className="card cartao-hero">
+        <div className="hero-linha">
+          <div>
+            <p className="rotulo" style={{ color: "rgba(255,255,255,.8)" }}>Hoje · {fmtL(hoje)}</p>
+            <p className="mt-1 text-lg font-bold">{statusDia(st, L.id, hoje, hoje) === "PENDENTE" ? "A estatística de hoje ainda não foi enviada" : "Situação de hoje"}</p>
+          </div>
+          <Status s={statusDia(st, L.id, hoje, hoje)} />
+        </div>
+        <div className="mt-4">
+          <div className="hero-linha mb-2 pequeno">
+            <span>Dias enviados na competência</span>
+            <b className="num">{r.enviados} de {r.total}</b>
+          </div>
+          <div className="progresso" role="progressbar" aria-valuenow={r.enviados} aria-valuemax={r.total}><i style={{ width: `${r.total ? Math.round((r.enviados / r.total) * 100) : 0}%` }} /></div>
+        </div>
+        <Button size="lg" variant="secondary" className="mt-4 w-full sm:w-auto" icone={Sun} onPress={() => abrir(hoje)}>Preencher estatística de hoje</Button>
+      </section>
       <Cartao titulo="Pendências">
         <Tabela
           vazio="Nenhuma pendência até hoje."
@@ -269,7 +288,8 @@ export function Mes(t: Tela) {
         <SeletorLote t={t} lotes={lotes} atual={L.id} />
         <Escolha rotulo="Competência" valor={comp} opcoes={opcoesComp(hoje)} onChange={(v) => mudar(rota, { comp: v })} />
       </Filtros>
-      <Cartao>
+      <MesCelular st={st} L={L} comp={comp} hoje={hoje} ordem={ordem} abrir={abrir} />
+      <Cartao className="so-desktop">
         <div className="rol max-h-[65vh]">
           <table className="grade">
             <thead className="sticky top-0 z-2">
@@ -309,6 +329,46 @@ export function Mes(t: Tela) {
         <p className="mt-2 pequeno muted">Ponto do dia: vermelho pendente · cinza rascunho · azul em aprovação · amarelo devolvida · verde finalizada.</p>
       </Cartao>
     </>
+  );
+}
+
+/** Celular: em vez da grade larga, escolhe-se o dia e vê-se a equipe daquele dia numa lista, sem rolagem lateral. */
+function MesCelular({ st, L, comp, hoje, ordem, abrir }: { st: Tela["st"]; L: Lote; comp: string; hoje: string; ordem: Tela["ordem"]; abrir: (d: string) => (() => void) | null }) {
+  const dias = diasComp(comp, hoje);
+  const [dia, setDia] = useState(() => (dias.includes(hoje) ? hoje : dias.filter((d) => d <= hoje).at(-1) ?? dias[0]!));
+  const sel = dias.includes(dia) ? dia : dias[0]!;
+  const e = est(st, L.id, sel);
+  const s = statusDia(st, L.id, sel, hoje);
+  const ir_ = abrir(sel);
+  const gente = colabsLote(st, L.id, ordem);
+  return (
+    <div className="so-celular pilha">
+      <Cartao titulo="Escolha o dia" icone={IcCal}>
+        <TiraDias st={st} L={L} comp={comp} sel={sel} hoje={hoje} aoEscolher={setDia} />
+      </Cartao>
+      <Cartao titulo={`${DSEM_L[diaSemana(sel)]}, ${fmtL(sel)}`} icone={vermelho(st, sel) ? IcFesta : CheckCircle2} acao={<Status s={s} />}>
+        {ir_ && <Button className="mb-3 w-full" variant="secondary" onPress={ir_}>Abrir este dia</Button>}
+        <div className="flex flex-col gap-2">
+          {gente.map((c) => {
+            const cod = e?.itens[c.mat]?.c;
+            return (
+              <div key={c.mat} className="pessoa-dia">
+                <div className="min-w-0">
+                  <b className="truncate">{c.nome}</b>
+                  <span className="num pequeno muted">mat. {c.mat}</span>
+                </div>
+                {cod ? <Cod st={st} cod={cod} /> : <span className="pequeno muted">sem lançamento</span>}
+              </div>
+            );
+          })}
+        </div>
+      </Cartao>
+      <Cartao titulo="Legenda" icone={IcCal}>
+        <p className="flex flex-wrap gap-x-3 gap-y-2 pequeno muted">
+          {st.codigos.filter((c) => c.ativo).map((c) => <span key={c.cod} className="flex items-center gap-1"><Cod st={st} cod={c.cod} /> {c.nome}</span>)}
+        </p>
+      </Cartao>
+    </div>
   );
 }
 
