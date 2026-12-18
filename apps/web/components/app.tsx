@@ -2,16 +2,16 @@
 
 import { APP_NOME, EMPRESA, ROT_PERFIL, comNaoLidos, fmtEm, navItens, permitidaView, subsVigentes, nomeU } from "@limpebras/domain";
 import {
-  ArrowLeftRight, BarChart3, Bell, BellRing, CalendarCheck, CalendarDays, ClipboardCheck, Cloud, CloudOff, CloudUpload, Eye, EyeOff, FileUp, History, House, KeyRound, ListChecks, LogIn, LogOut, Map as MapIcon, Megaphone, Menu, PartyPopper, Receipt, ScrollText, Settings, ShieldCheck, Smartphone, Sparkles, Tags, TreePalm, UserRound, UserRoundSearch, Users, UserCog, WifiOff, X,
+  ArrowLeftRight, BarChart3, Bell, BellRing, CalendarCheck, CalendarDays, ClipboardCheck, Cloud, CloudOff, CloudUpload, Eye, EyeOff, FileUp, History, House, KeyRound, ListChecks, LogIn, LogOut, Map as MapIcon, Megaphone, Menu, PartyPopper, Receipt, ScrollText, Settings, ShieldCheck, Smartphone, Sparkles, Tags, TreePalm, UserRound, UserRoundSearch, Users, UserCog, WifiOff, X, ChevronDown,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Aviso, Button, Folha, Janela, TelaEsqueleto, Toasts, abrirJanela } from "@/components/ui";
+import { Aviso, Button, Folha, Janela, Suspenso, TelaEsqueleto, Toasts, abrirJanela } from "@/components/ui";
 import { InstalarApp } from "@/components/instalar";
 import { type Loja, atualizar, avisar, descartarRejeitada, fecharAviso, iniciar, pedir, sair, sincronizar, useLoja } from "@/lib/loja";
 import { ir, useRota } from "@/lib/rota";
 import { Aprovacoes, Conferir, Equipe, HistoricoOrientador, Mes, PainelEncarregado, PainelOrientador, Preencher } from "@/views/campo";
 import { Enviados, Leitura, NovoComunicado, Recebidos, VerComunicado } from "@/views/comunicados";
-import { type Tela, definirOrdem, useOrdem } from "@/views/comum";
+import { type Tela, useOrdem } from "@/views/comum";
 import { Acompanhamentos, Analise, PainelGerencial, ReembolsoEncarregado, ReembolsoGerencial, ReembolsoRH } from "@/views/gestao";
 import { Importacao } from "@/views/importacao";
 import { Relatorios } from "@/views/relatorios";
@@ -35,6 +35,10 @@ const icone = (id: string) => ICONES[id.includes("-") ? id.split("-")[1]! : id] 
 /** Rótulos curtos para a barra do celular. */
 const CURTO: Record<string, string> = { "Minha equipe": "Equipe", "Painel do encarregado": "Painel", "Mês (encarregado)": "Mês enc.", Acompanhamentos: "Acomp.", Colaboradores: "Colab.", "Sem encarregado": "Sem enc.", Comunicados: "Avisos" };
 
+const GRUPOS = [
+  { rotulo: "Cadastros", ids: ["r-colab", "r-lotes", "r-usuarios", "r-ferias", "r-feriados", "r-subs", "r-ocorr"] },
+  { rotulo: "Dados", ids: ["r-import", "r-relat", "r-audit"] },
+];
 const iniciais = (nome: string) => nome.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("");
 
 /** Notificação do sistema (celular ou computador), só se o usuário já permitiu. */
@@ -128,7 +132,7 @@ const Centro = ({ children }: { children: React.ReactNode }) => <div className="
 const Logo = () => (
   <span className="placa-logo">
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src="/logotipo.png" width={640} height={148} alt="Limpebras — Engenharia Ambiental" />
+    <img src="/logotipo-white.png" width={595} height={160} alt="Limpebras — Engenharia Ambiental" />
   </span>
 );
 
@@ -282,6 +286,15 @@ function Estrutura({ loja }: { loja: Loja }) {
 
   // Comunicados ficam no botão do topo, com contador; as abas mostram o resto.
   const abas = itens.filter((i) => i.id !== "com");
+  // No computador, as telas de cadastro e de dados ficam em menus; Comunicados e Configuração ficam no topo e no menu da conta.
+  const noMenu = new Set(["com", "r-config"]);
+  const navDesk: ({ item: (typeof itens)[number] } | { grupo: (typeof GRUPOS)[number]; itens: typeof itens })[] = [];
+  for (const i of itens) {
+    if (noMenu.has(i.id)) continue;
+    const g = GRUPOS.find((x) => x.ids.includes(i.id));
+    if (!g) navDesk.push({ item: i });
+    else if (!navDesk.some((e) => "grupo" in e && e.grupo === g)) navDesk.push({ grupo: g, itens: itens.filter((x) => g.ids.includes(x.id)) });
+  }
   // Na barra do celular cabem 5: com mais itens, ficam os de uso diário em campo e o resto vai para "Mais".
   const PRIORIDADE = ["f-painel", "f-preencher", "e-painel", "e-aprovar"];
   const peso = (id: string) => (PRIORIDADE.includes(id) ? PRIORIDADE.indexOf(id) : 99);
@@ -297,13 +310,6 @@ function Estrutura({ loja }: { loja: Loja }) {
       {!online ? <CloudOff size={15} /> : loja.pendentes ? <CloudUpload size={15} /> : <Cloud size={15} />}
       {!online ? <span>Sem sinal</span> : loja.pendentes ? <span><span className="so-desktop">A enviar </span>{loja.pendentes}</span> : <span className="so-desktop">Em dia</span>}
     </span>
-  );
-  const Ordem = ({ escuro }: { escuro?: boolean }) => (
-    <div className={`seg ${escuro ? "escuro" : ""}`} role="group" aria-label="Ordem das listas de pessoas">
-      {!escuro && <span className="seg-rot">Ordem das listas de pessoas</span>}
-      <button type="button" aria-pressed={ordem === "mat"} className={ordem === "mat" ? "ativo" : ""} onClick={() => definirOrdem("mat")}>Matrícula</button>
-      <button type="button" aria-pressed={ordem === "nome"} className={ordem === "nome" ? "ativo" : ""} onClick={() => definirOrdem("nome")}>Nome A–Z</button>
-    </div>
   );
 
   return (
@@ -321,12 +327,6 @@ function Estrutura({ loja }: { loja: Loja }) {
             </div>
             <span className="esp" />
             <Sinal />
-            <span className="so-desktop"><Ordem escuro /></span>
-            <span className="avatar" aria-hidden>{iniciais(u.nome)}</span>
-            <div className="quem so-desktop">
-              <b>{u.nome}</b>
-              {quem}
-            </div>
             <button className="btn-topo" aria-label={`Comunicados: ${nCom} não lidos`} title="Comunicados" onClick={() => ir("com")}>
               <Megaphone size={18} />
               {nCom > 0 && <span className="badge turq">{nCom}</span>}
@@ -335,16 +335,49 @@ function Estrutura({ loja }: { loja: Loja }) {
               <Bell size={18} />
               {nNot > 0 && <span className="badge">{nNot}</span>}
             </button>
-            <button className="btn-topo so-desktop" onClick={pedirSaida}><LogOut size={16} /> Sair</button>
+            <Suspenso rotulo="Menu da conta" alinhar="dir" gatilho={(ab) => (
+              <>
+                <span className="avatar" aria-hidden>{iniciais(u.nome)}</span>
+                <span className="quem so-desktop"><b>{u.nome}</b>{ROT_PERFIL[u.perfil]}</span>
+                <ChevronDown size={16} className={`seta ${ab ? "aberta" : ""}`} aria-hidden />
+              </>
+            )}>
+              {(fechar) => (
+                <>
+                  <div className="susp-cab">
+                    <span className="avatar" style={{ width: 44, height: 44 }} aria-hidden>{iniciais(u.nome)}</span>
+                    <div className="min-w-0"><b>{u.nome}</b><span>{quem}</span></div>
+                  </div>
+                  <button role="menuitem" onClick={() => (fechar(), ir("notif"))}><Bell size={17} /> Notificações {nNot > 0 && <em>{nNot}</em>}</button>
+                  <button role="menuitem" onClick={() => (fechar(), ir("com"))}><Megaphone size={17} /> Comunicados {nCom > 0 && <em className="turq">{nCom}</em>}</button>
+                  {itens.some((i) => i.id === "r-config") && <button role="menuitem" onClick={() => (fechar(), ir("r-config"))}><Settings size={17} /> Configurações</button>}
+                  <hr />
+                  <button role="menuitem" className="perigo" onClick={() => (fechar(), pedirSaida())}><LogOut size={17} /> Sair</button>
+                </>
+              )}
+            </Suspenso>
             <button className="btn-topo so-celular" aria-label="Menu" onClick={() => setMenu(true)}><Menu size={18} /></button>
           </div>
           <nav className="nav so-desktop" aria-label="Menu">
-            {itens.map((i) => (
-              <button key={i.id} className={ativo === i.id ? "ativo" : ""} aria-current={ativo === i.id ? "page" : undefined} onClick={() => ir(i.id)}>
-                {i.rotulo}
-                {i.id === "com" && nCom > 0 && <span className="tag-n">{nCom}</span>}
-              </button>
-            ))}
+            {navDesk.map((e) =>
+              "grupo" in e ? (
+                <Suspenso key={e.grupo.rotulo} rotulo={e.grupo.rotulo} className="nav-susp" gatilho={(ab) => (
+                  <span className={`nav-b ${e.itens.some((i) => i.id === ativo) ? "ativo" : ""}`}>
+                    {e.grupo.rotulo}
+                    <ChevronDown size={15} className={`seta ${ab ? "aberta" : ""}`} aria-hidden />
+                  </span>
+                )}>
+                  {(fechar) => e.itens.map((i) => {
+                    const I = icone(i.id);
+                    return <button key={i.id} role="menuitem" className={ativo === i.id ? "ativo" : ""} onClick={() => (fechar(), ir(i.id))}><I size={17} /> {i.rotulo}</button>;
+                  })}
+                </Suspenso>
+              ) : (
+                <button key={e.item.id} className={ativo === e.item.id ? "ativo" : ""} aria-current={ativo === e.item.id ? "page" : undefined} onClick={() => ir(e.item.id)}>
+                  {e.item.rotulo}
+                </button>
+              ),
+            )}
           </nav>
         </div>
       </header>
@@ -399,7 +432,6 @@ function Estrutura({ loja }: { loja: Loja }) {
             );
           })}
         </div>
-        <Ordem />
         <div className="rodape-acoes">
           <Button variant="secondary" icone={X} onPress={() => setMenu(false)}>Fechar</Button>
           <Button variant="danger-soft" onPress={() => (setMenu(false), pedirSaida())}><LogOut size={16} /> Sair</Button>

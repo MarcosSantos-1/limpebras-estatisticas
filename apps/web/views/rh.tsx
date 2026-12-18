@@ -4,6 +4,7 @@ import {
   type Perfil, DSEM_L, ROT_PERFIL, addDias, buscaCasa, casosConsecutivos, competencias, cmpPessoa, colab, colabsLote, consultaGer, coordResp, diaSemana, fichaDe, fmtEm, fmtL, lotesEnc, lotesFiscal, nomeU, presencaPorLote, resumoDias, situacaoLote, statusDia,
 } from "@limpebras/domain";
 import { useMemo, useState } from "react";
+import { Search } from "lucide-react";
 import { Abas, Aviso, BuscaPessoa, Button, Cartao, Cod, Data, Escolha, Etiqueta, Filtros, Indicadores, Marca, Tabela, Texto, Titulo, abrirJanela, campoMotivo } from "@/components/ui";
 import { agir, atualizar, avisar, pedir } from "@/lib/loja";
 import { ir } from "@/lib/rota";
@@ -99,12 +100,13 @@ export function Colaboradores(t: Tela) {
     <>
       <Titulo sub="Cadastro mestre. Toda alteração pede motivo e fica na auditoria." acao={<Button variant="secondary" onPress={() => ir("r-import", { tipo: "colab" })}>Importar planilha</Button>}>Colaboradores</Titulo>
       <Filtros>
-        <Texto rotulo="Buscar por nome ou matrícula" valor={q} onChange={setQ} />
+        <Texto rotulo="Buscar por nome ou matrícula" valor={q} onChange={setQ} icone={Search} />
         <Escolha rotulo="Lote" vazio="Todos os lotes" valor={filtro} opcoes={[{ id: "sem", rotulo: "Sem lote" }, ...opcoesLote(st.lotes)]} onChange={(v) => mudar(rota, { lote: v })} />
       </Filtros>
       <Cartao titulo={`${lista.length} colaborador(es)`}>
         <Tabela
           key={`${q}|${filtro}`}
+          busca={false}
           cab={["Matrícula", "Nome", "Cargo", "Lote", "Situação", ""]}
           linhas={lista.map((c) => ({ key: c.mat, cel: [c.mat, c.nome, c.cargo, c.lote || <Etiqueta key="l" tom="alerta">sem lote</Etiqueta>, <Etiqueta key="s" tom={c.ativo ? "ok" : "neutro"}>{c.ativo ? "Ativo" : "Inativo"}</Etiqueta>, <Button key="b" size="sm" variant="tertiary" onPress={() => editar(c.mat)}>Editar</Button>] }))}
         />

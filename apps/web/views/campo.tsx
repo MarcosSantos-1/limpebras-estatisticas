@@ -4,7 +4,7 @@ import {
   type Itens, type Lote, DSEM, DSEM_L, EDITAVEL, STATUS, afastadoDe, alertasColab, alertasDia, atestadoDe, bloqueioEnvio, codigo, colabsLote, compDe, consultaGer, coordResp, diaSemana, diasComp, emAbandono, encarregadosDe, est, feriado, feriasDe, fmt, fmtEm, fmtL, folgaPrevista, inicioSuspensao, lote as acharLote, lotesCoordResp, lotesEnc, lotesFiscal, nomeU, podeEncDecidir, podeFiscalEditar, problemas, resumoDias, statusDia, txtFolga, vermelho,
 } from "@limpebras/domain";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays as IcCal, CheckCircle2, PartyPopper as IcFesta, Sun } from "lucide-react";
+import { CalendarDays as IcCal, CheckCircle2, PartyPopper as IcFesta, Search, Sun } from "lucide-react";
 import { Aviso, Button, Cartao, Cod, Data, Escolha, Etiqueta, Filtros, Hora, Indicadores, Marca, Tabela, Texto, Titulo, abrirJanela, campoMotivo } from "@/components/ui";
 import { agir, avisar } from "@/lib/loja";
 import { ir } from "@/lib/rota";
@@ -289,46 +289,81 @@ export function Mes(t: Tela) {
         <Escolha rotulo="Competência" valor={comp} opcoes={opcoesComp(hoje)} onChange={(v) => mudar(rota, { comp: v })} />
       </Filtros>
       <MesCelular st={st} L={L} comp={comp} hoje={hoje} ordem={ordem} abrir={abrir} />
-      <Cartao className="so-desktop">
-        <div className="rol max-h-[65vh]">
-          <table className="grade">
-            <thead className="sticky top-0 z-2">
-              <tr>
-                <th className="nome">Lote {L.id}</th>
-                {dias.map((d) => {
-                  const a = abrir(d);
-                  const s = statusDia(st, L.id, d, hoje);
-                  return (
-                    <th key={d} className={vermelho(st, d) ? "verm" : ""}>
-                      <button disabled={!a} onClick={a ?? undefined} title={STATUS[s]!.t}>
-                        <span className="num">{d.slice(8)}</span>
-                        <span className="font-normal">{DSEM[diaSemana(d)]![0]}</span>
-                        <span className={`st ${{ ok: "ok", info: "info", alerta: "alerta", bad: "pend", neutro: "neutro" }[STATUS[s]!.c]}`}>●</span>
-                      </button>
-                    </th>
-                  );
-                })}
-              </tr>
-            </thead>
-            <tbody>
-              {colabsLote(st, L.id, ordem).map((c) => (
+      <GradeMes st={st} L={L} dias={dias} hoje={hoje} ordem={ordem} abrir={abrir} />
+    </>
+  );
+}
+
+/** Computador: grade com busca de colaborador, totais por pessoa e o dia de hoje em destaque. */
+function GradeMes({ st, L, dias, hoje, ordem, abrir }: { st: Tela["st"]; L: Lote; dias: string[]; hoje: string; ordem: Tela["ordem"]; abrir: (d: string) => (() => void) | null }) {
+  const [q, setQ] = useState("");
+  const todos = colabsLote(st, L.id, ordem);
+  const t = q.trim().toLowerCase();
+  const gente = t ? todos.filter((c) => c.nome.toLowerCase().includes(t) || c.mat.includes(t)) : todos;
+  const contar = (mat: string) => {
+    let p = 0, f = 0;
+    for (const d of dias) {
+      const cod = est(st, L.id, d)?.itens[mat]?.c;
+      if (cod === "P") p++;
+      else if (cod === "FI" || cod === "FJ") f++;
+    }
+    return { p, f };
+  };
+  return (
+    <Cartao className="so-desktop" titulo={`Lote ${L.id} · ${todos.length} colaboradores`} icone={IcCal}>
+      <div className="grade-cab">
+        <div className="campo-icone">
+          <Search size={17} aria-hidden />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar colaborador por nome ou matrícula…" aria-label="Buscar colaborador" />
+        </div>
+        <span className="pequeno muted">{gente.length === todos.length ? `${todos.length} pessoas` : `${gente.length} de ${todos.length}`} · toque no dia para abrir</span>
+      </div>
+      <div className="rol max-h-[65vh]">
+        <table className="grade">
+          <thead>
+            <tr>
+              <th className="nome">Colaborador</th>
+              {dias.map((d) => {
+                const a = abrir(d);
+                const s = statusDia(st, L.id, d, hoje);
+                return (
+                  <th key={d} className={`${vermelho(st, d) ? "verm" : ""} ${d === hoje ? "hoje" : ""}`}>
+                    <button disabled={!a} onClick={a ?? undefined} title={`${fmtL(d)} · ${STATUS[s]!.t}`}>
+                      <span className="num">{d.slice(8)}</span>
+                      <span className="font-normal">{DSEM[diaSemana(d)]![0]}</span>
+                      <span className={`st ${{ ok: "ok", info: "info", alerta: "alerta", bad: "pend", neutro: "neutro" }[STATUS[s]!.c]}`}>●</span>
+                    </button>
+                  </th>
+                );
+              })}
+              <th className="tot" title="Presenças">Pres.</th>
+              <th className="tot" title="Faltas (justificadas e injustificadas)">Faltas</th>
+            </tr>
+          </thead>
+          <tbody>
+            {gente.map((c) => {
+              const n = contar(c.mat);
+              return (
                 <tr key={c.mat}>
-                  <td className="nome"><span className="num muted">{c.mat}</span> {c.nome}</td>
+                  <td className="nome"><b title={c.nome}>{c.nome}</b><span className="num">mat. {c.mat}</span></td>
                   {dias.map((d) => {
                     const cod = est(st, L.id, d)?.itens[c.mat]?.c;
-                    return <td key={d} className={vermelho(st, d) ? "verm" : ""}>{cod && <Cod st={st} cod={cod} />}</td>;
+                    return <td key={d} className={vermelho(st, d) ? "verm" : cod ? "" : "vazio-d"}>{cod ? <Cod st={st} cod={cod} /> : d <= hoje && !vermelho(st, d) ? "·" : ""}</td>;
                   })}
+                  <td className="tot">{n.p}</td>
+                  <td className={`tot ${n.f ? "f" : ""}`}>{n.f}</td>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 pequeno muted">
-          {st.codigos.filter((c) => c.ativo).map((c) => <span key={c.cod} className="flex items-center gap-1"><Cod st={st} cod={c.cod} /> {c.nome}</span>)}
-        </p>
-        <p className="mt-2 pequeno muted">Ponto do dia: vermelho pendente · cinza rascunho · azul em aprovação · amarelo devolvida · verde finalizada.</p>
-      </Cartao>
-    </>
+              );
+            })}
+          </tbody>
+        </table>
+        {!gente.length && <p className="vazio">Nenhum colaborador encontrado.</p>}
+      </div>
+      <div className="legenda mt-4">
+        {st.codigos.filter((c) => c.ativo).map((c) => <span key={c.cod}><Cod st={st} cod={c.cod} /> {c.nome}</span>)}
+      </div>
+      <p className="mt-3 pequeno muted">Ponto do dia (cabeçalho): vermelho pendente · cinza rascunho · azul em aprovação · amarelo devolvida · verde finalizada. “·” = ainda sem lançamento.</p>
+    </Cartao>
   );
 }
 

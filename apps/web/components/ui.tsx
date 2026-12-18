@@ -10,7 +10,7 @@ import {
   AlertTriangle, ArrowLeft, BarChart3, Bell, CalendarCheck, CalendarDays, Check, CheckCheck, CheckCircle2, ChevronDown, ClipboardCheck, Clock, Copy, Download, ExternalLink, Eye, FileSpreadsheet, FileText, History, Hourglass, Info, KeyRound, Loader2, Lock, LogIn, LogOut, type LucideIcon,
   MailCheck, MapPin, Megaphone, MessageSquare, Pencil, PartyPopper, Paperclip, Phone, Plus, Receipt, RefreshCw, Save, Search, Send, ShieldAlert, Smartphone, Sparkles, Trash2, TreePalm, Undo2, Unlock, UserCog, Users, X, XCircle, Inbox,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Children, isValidElement, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 export type Opcao = { id: string; rotulo: string };
 
@@ -66,6 +66,18 @@ export function iconeDe(texto: string): LucideIcon | undefined {
   return TEMAS.find(([r]) => r.test(t))?.[1];
 }
 const textoDe = (n: ReactNode): string => (typeof n === "string" || typeof n === "number" ? String(n) : Array.isArray(n) ? n.map(textoDe).join("") : "");
+/** Texto de qualquer conteúdo de célula (inclui filhos de elementos e o código de <Cod>), para buscar e ordenar. */
+function textoProfundo(n: ReactNode): string {
+  if (n === null || n === undefined || typeof n === "boolean") return "";
+  if (typeof n === "string" || typeof n === "number") return String(n);
+  if (Array.isArray(n)) return n.map(textoProfundo).join(" ");
+  if (isValidElement(n)) {
+    const p = n.props as { children?: ReactNode; cod?: string; titulo?: string };
+    return [p.cod, textoProfundo(Children.toArray(p.children) as ReactNode)].filter(Boolean).join(" ");
+  }
+  return "";
+}
+const semAcento = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 type Variante = "primary" | "secondary" | "tertiary" | "ghost" | "danger" | "danger-soft";
 export function Button({
@@ -294,30 +306,87 @@ export const Vazio = ({ children, icone: Ic = Inbox }: { children: ReactNode; ic
   </div>
 );
 
-/** No computador é uma tabela; no celular cada linha vira um cartão com os rótulos ao lado, sem rolagem lateral. */
-export function Tabela({ cab, linhas, vazio = "Nada encontrado.", pagina = 100 }: { cab: ReactNode[]; linhas: { key: string; cel: ReactNode[] }[]; vazio?: string; pagina?: number }) {
+/** No computador é uma tabela; no celular cada linha vira um cartão com os rótulos ao lado, sem rolagem lateral.
+ *  Tem busca (acima de 8 linhas) e ordenação ao tocar no título da coluna. */
+export function Tabela({ cab, linhas, vazio = "Nada encontrado.", pagina = 100, busca }: { cab: ReactNode[]; linhas: { key: string; cel: ReactNode[] }[]; vazio?: string; pagina?: number; busca?: boolean }) {
   const [max, setMax] = useState(pagina);
+  const [q, setQ] = useState("");
+  const [ord, setOrd] = useState<{ col: number; desc: boolean } | null>(null);
+  const textos = useMemo(() => linhas.map((l) => l.cel.map(textoProfundo)), [linhas]);
+  const comBusca = busca ?? linhas.length > 8;
+  const idx = useMemo(() => {
+    let r = linhas.map((_, i) => i);
+    const t = semAcento(q.trim());
+    if (t) r = r.filter((i) => semAcento(textos[i]!.join(" ")).includes(t));
+    if (ord) r.sort((x, y) => textos[x]![ord.col]!.localeCompare(textos[y]![ord.col]!, "pt-BR", { numeric: true }) * (ord.desc ? -1 : 1));
+    return r;
+  }, [linhas, textos, q, ord]);
   if (!linhas.length) return <Vazio>{vazio}</Vazio>;
+  const ordenaveis = cab.map((c, i) => typeof c === "string" && c !== "" && linhas.some((l) => textos[linhas.indexOf(l)]![i] !== ""));
   return (
     <>
+      {comBusca && (
+        <div className="barra-busca">
+          <div className="campo-icone">
+            <Search size={17} aria-hidden />
+            <input value={q} onChange={(e) => { setQ(e.target.value); setMax(pagina); }} placeholder="Buscar nesta lista…" aria-label="Buscar nesta lista" />
+          </div>
+          <span className="pequeno muted" aria-live="polite">{idx.length === linhas.length ? `${linhas.length} itens` : `${idx.length} de ${linhas.length}`}</span>
+        </div>
+      )}
       <div className="rol">
         <table className="t">
           <thead>
-            <tr>{cab.map((c, i) => <th key={i}>{c}</th>)}</tr>
+            <tr>
+              {cab.map((c, i) => (
+                <th key={i} aria-sort={ord?.col === i ? (ord.desc ? "descending" : "ascending") : undefined}>
+                  {ordenaveis[i] ? (
+                    <button type="button" className="th-ord" onClick={() => setOrd(ord?.col === i ? (ord.desc ? null : { col: i, desc: true }) : { col: i, desc: false })}>
+                      {c}
+                      <span aria-hidden className={ord?.col === i ? "on" : ""}>{ord?.col === i ? (ord.desc ? "↓" : "↑") : "↕"}</span>
+                    </button>
+                  ) : c}
+                </th>
+              ))}
+            </tr>
           </thead>
           <tbody>
-            {linhas.slice(0, max).map((l) => (
-              <tr key={l.key}>{l.cel.map((c, i) => <td key={i} data-label={typeof cab[i] === "string" ? cab[i] : ""}>{c}</td>)}</tr>
+            {idx.slice(0, max).map((i) => (
+              <tr key={linhas[i]!.key}>{linhas[i]!.cel.map((c, k) => <td key={k} data-label={typeof cab[k] === "string" ? cab[k] : ""}>{c}</td>)}</tr>
             ))}
           </tbody>
         </table>
+        {!idx.length && <Vazio icone={Search}>Nada encontrado para “{q}”.</Vazio>}
       </div>
-      {linhas.length > max && (
+      {idx.length > max && (
         <Button variant="secondary" className="mt-3" onPress={() => setMax(max + pagina)}>
-          Mostrar mais ({linhas.length - max} restantes)
+          Mostrar mais ({idx.length - max} restantes)
         </Button>
       )}
     </>
+  );
+}
+
+/** Menu suspenso (seções do menu e conta do usuário). Fecha ao clicar fora ou com Esc. */
+export function Suspenso({ gatilho, children, alinhar = "esq", className = "", rotulo }: { gatilho: (aberto: boolean) => ReactNode; children: (fechar: () => void) => ReactNode; alinhar?: "esq" | "dir"; className?: string; rotulo: string }) {
+  const [aberto, setAberto] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!aberto) return;
+    const fora = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setAberto(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setAberto(false);
+    document.addEventListener("pointerdown", fora);
+    addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", fora);
+      removeEventListener("keydown", esc);
+    };
+  }, [aberto]);
+  return (
+    <div ref={ref} className={`susp ${className}`}>
+      <button type="button" className="susp-gatilho" aria-haspopup="menu" aria-expanded={aberto} aria-label={rotulo} onClick={() => setAberto(!aberto)}>{gatilho(aberto)}</button>
+      {aberto && <div role="menu" className={`susp-menu ${alinhar}`}>{children(() => setAberto(false))}</div>}
+    </div>
   );
 }
 

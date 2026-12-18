@@ -1,10 +1,10 @@
 // Guarda as telas do app para abrirem sem sinal. Dados da API nunca vão para o cache.
-const CACHE = "estatistica-v3";
+const CACHE = "estatistica-v4";
 const TELAS = ["/"];
 
 async function preparar() {
   const cache = await caches.open(CACHE);
-  const arquivos = new Set(["/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png", "/logotipo.png"]);
+  const arquivos = new Set(["/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png", "/logotipo.png", "/logotipo-white.png"]);
   for (const tela of TELAS) {
     const resposta = await fetch(tela, { cache: "reload" });
     if (!resposta.ok) throw new Error(`falha ao guardar ${tela}`);
