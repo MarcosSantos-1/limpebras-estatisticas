@@ -11,7 +11,7 @@ export const COM_MIME: Record<string, string> = { pdf: "application/pdf", xls: "
 export const comCod = (c: { num: number }) => `COM-${String(c.num).padStart(6, "0")}`;
 export const comExt = (nome: string) => /\.([A-Za-z0-9]+)$/.exec(nome)?.[1]?.toLowerCase() ?? "";
 
-export type EnvioComunicado = { titulo: string; texto: string; perfis: Perfil[]; usuarios: string[] };
+export type EnvioComunicado = { titulo: string; texto: string; perfis: Perfil[]; usuarios: string[]; importante?: boolean };
 
 export function comDestinatarios(st: Estado, u: Usuario, perfis: Perfil[], mats: string[]): { erro: string } | { lista: Usuario[] } {
   const ok = COM_HIER[u.perfil];
@@ -80,5 +80,15 @@ export function comLer(c: Contexto, id: string) {
   if (!com || !d || d.lido) return;
   d.lido = c.agora;
   c.aud("Leu comunicado", `Comunicado ${comCod(com)}`, "Não lido", `Lido em ${fmtEm(d.lido)}`);
+}
+/** Quem enviou (ou o RH) reenvia o aviso a quem ainda não leu. */
+export function comLembrar(c: Contexto, id: string): { erro: string } | { msg: string } {
+  const com = c.st.com.find((x) => x.id === id);
+  if (!com || !comPodeAcompanhar(c.u, com)) return { erro: "Comunicado não encontrado ou sem permissão." };
+  const pend = com.dest.filter((d) => !d.lido && c.st.usuarios.some((u) => u.mat === d.mat && u.ativo)).map((d) => d.mat);
+  if (!pend.length) return { erro: "Todos já leram este comunicado." };
+  c.notificar(pend, `Lembrete: você ainda não leu o comunicado “${com.titulo}”.`, `com:${com.id}`);
+  c.aud("Lembrou leitura de comunicado", `Comunicado ${comCod(com)}`, "", `${pend.length} pessoa(s) avisada(s)`);
+  return { msg: `Lembrete enviado a ${pend.length} pessoa(s).` };
 }
 export const comNaoLidos = (st: Estado, u: Usuario) => st.com.filter((c) => comDest(c, u.mat) && !comDest(c, u.mat)!.lido).length;

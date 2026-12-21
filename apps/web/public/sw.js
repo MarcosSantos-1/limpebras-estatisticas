@@ -1,5 +1,5 @@
 // Guarda as telas do app para abrirem sem sinal. Dados da API nunca vão para o cache.
-const CACHE = "estatistica-v4";
+const CACHE = "estatistica-v5";
 const TELAS = ["/"];
 
 async function preparar() {
@@ -52,4 +52,50 @@ self.addEventListener("fetch", (e) => {
   if (e.request.mode === "navigate") e.respondWith(redePrimeiro(e.request));
   else if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/") || url.pathname === "/logotipo.png")
     e.respondWith(cachePrimeiro(e.request));
+});
+
+// Avisos do servidor (Web Push). Com o app aberto e à vista, quem avisa é a própria tela.
+self.addEventListener("push", (e) => {
+  let d = {};
+  try {
+    d = e.data ? e.data.json() : {};
+  } catch {
+    d = { corpo: e.data ? e.data.text() : "" };
+  }
+  e.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((abertas) => {
+      if (abertas.some((c) => c.visibilityState === "visible" && c.focused)) {
+        abertas.forEach((c) => c.postMessage({ tipo: "push" }));
+        return;
+      }
+      return self.registration.showNotification(d.titulo || "ESTATÍSTICA", {
+        body: d.corpo || "Você tem um novo aviso.",
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        tag: d.tag || "estatistica",
+        renotify: true,
+        data: { url: d.url || "/" },
+      });
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || "/", self.location.origin).href;
+  e.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (abertas) => {
+      const aberta = abertas.find((c) => new URL(c.url).origin === self.location.origin);
+      if (aberta) {
+        await aberta.focus();
+        return aberta.navigate(url).catch(() => aberta.postMessage({ tipo: "ir", url }));
+      }
+      return self.clients.openWindow(url);
+    }),
+  );
+});
+
+// Se o sistema trocar a assinatura, a tela cadastra de novo ao abrir.
+self.addEventListener("pushsubscriptionchange", (e) => {
+  e.waitUntil(self.clients.matchAll({ includeUncontrolled: true }).then((cs) => cs.forEach((c) => c.postMessage({ tipo: "renovar" }))));
 });

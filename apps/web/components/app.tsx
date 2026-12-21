@@ -6,7 +6,9 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Aviso, Button, Folha, Janela, Suspenso, TelaEsqueleto, Toasts, abrirJanela } from "@/components/ui";
+import { ConviteAvisos, aparelhoRecebePush, desligarAvisosAoSair } from "@/components/avisos";
 import { InstalarApp } from "@/components/instalar";
+import { SeletorTema } from "@/components/tema";
 import { type Loja, atualizar, avisar, descartarRejeitada, fecharAviso, iniciar, pedir, sair, sincronizar, useLoja } from "@/lib/loja";
 import { ir, useRota } from "@/lib/rota";
 import { Aprovacoes, Conferir, Equipe, HistoricoOrientador, Mes, PainelEncarregado, PainelOrientador, Preencher } from "@/views/campo";
@@ -44,26 +46,11 @@ const iniciais = (nome: string) => nome.split(/\s+/).filter(Boolean).slice(0, 2)
 /** Notificação do sistema (celular ou computador), só se o usuário já permitiu. */
 async function notificarAparelho(titulo: string, corpo: string) {
   if (typeof Notification === "undefined" || Notification.permission !== "granted" || document.visibilityState === "visible") return;
+  // Com o aviso do servidor ligado, é ele quem notifica (evita aviso em dobro).
+  if (await aparelhoRecebePush()) return;
   const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
   if (reg) void reg.showNotification(titulo, { body: corpo, icon: "/icons/icon-192.png", badge: "/icons/icon-192.png", tag: "estatistica" });
   else new Notification(titulo, { body: corpo, icon: "/icons/icon-192.png" });
-}
-
-/** Convite para ligar os avisos do aparelho. */
-function AtivarAvisos() {
-  const [estado, setEstado] = useState<NotificationPermission | "x">("x");
-  useEffect(() => setEstado(typeof Notification === "undefined" ? "denied" : Notification.permission), []);
-  if (estado !== "default" || localStorage.getItem("estatistica-avisos-nao") === "1") return null;
-  return (
-    <Aviso tom="info">
-      <b>Receba avisos no celular</b>
-      <p className="pequeno">Seja avisado quando uma estatística for aprovada, devolvida ou chegar um comunicado.</p>
-      <div className="acoes mt-2">
-        <Button size="sm" icone={BellRing} onPress={async () => { setEstado(await Notification.requestPermission()); avisar("Avisos ativados neste aparelho.", "ok"); }}>Ativar avisos</Button>
-        <Button size="sm" variant="secondary" semIcone onPress={() => { localStorage.setItem("estatistica-avisos-nao", "1"); setEstado("denied"); }}>Agora não</Button>
-      </div>
-    </Aviso>
-  );
 }
 
 const assinarRede = (f: () => void) => {
@@ -86,7 +73,11 @@ export function App() {
     addEventListener("online", enviar);
     document.addEventListener("visibilitychange", tentar);
     const timer = setInterval(tentar, 60_000);
+    // O serviço do app avisa quando chega um aviso do servidor enquanto a tela está aberta.
+    const doServico = (e: MessageEvent) => e.data?.tipo === "push" && void atualizar();
+    navigator.serviceWorker?.addEventListener("message", doServico);
     return () => {
+      navigator.serviceWorker?.removeEventListener("message", doServico);
       removeEventListener("online", enviar);
       document.removeEventListener("visibilitychange", tentar);
       clearInterval(timer);
@@ -173,6 +164,7 @@ function Login() {
     <div className="login gutter">
       <span className="orbe a" />
       <span className="orbe b" />
+      <div className="login-tema"><SeletorTema escuro /></div>
       <div className="login-caixa">
         <div className="login-info">
           <div className="marca">
@@ -300,10 +292,11 @@ function Estrutura({ loja }: { loja: Loja }) {
   const peso = (id: string) => (PRIORIDADE.includes(id) ? PRIORIDADE.indexOf(id) : 99);
   const naBarra = abas.length > 5 ? [...abas].sort((a, b) => peso(a.id) - peso(b.id)).slice(0, 4) : abas;
   const quem = `${ROT_PERFIL[u.perfil]} · mat. ${u.mat}${subs.length ? ` · substituindo ${subs.map((s) => nomeU(st, s.titular)).join(", ")}` : ""}`;
+  const sairAgora = async () => (await desligarAvisosAoSair(), sair());
   const pedirSaida = () =>
     loja.pendentes
-      ? abrirJanela({ titulo: "Sair com envios pendentes?", corpo: <p>Há {loja.pendentes} envio(s) que ainda não subiram. Eles ficam guardados neste aparelho e sobem quando você entrar de novo.</p>, ok: "Sair", perigo: true, aoConfirmar: () => void sair() })
-      : void sair();
+      ? abrirJanela({ titulo: "Sair com envios pendentes?", corpo: <p>Há {loja.pendentes} envio(s) que ainda não subiram. Eles ficam guardados neste aparelho e sobem quando você entrar de novo.</p>, ok: "Sair", perigo: true, aoConfirmar: () => void sairAgora() })
+      : void sairAgora();
 
   const Sinal = () => (
     <span role="status" title={online ? "Conectado" : "Sem sinal"} className={`sinal ${!online ? "off" : loja.pendentes ? "envio" : ""}`}>
@@ -352,6 +345,8 @@ function Estrutura({ loja }: { loja: Loja }) {
                   <button role="menuitem" onClick={() => (fechar(), ir("com"))}><Megaphone size={17} /> Comunicados {nCom > 0 && <em className="turq">{nCom}</em>}</button>
                   {itens.some((i) => i.id === "r-config") && <button role="menuitem" onClick={() => (fechar(), ir("r-config"))}><Settings size={17} /> Configurações</button>}
                   <hr />
+                  <div className="menu-tema"><span className="rotulo">Aparência</span><SeletorTema /></div>
+                  <hr />
                   <button role="menuitem" className="perigo" onClick={() => (fechar(), pedirSaida())}><LogOut size={17} /> Sair</button>
                 </>
               )}
@@ -390,7 +385,7 @@ function Estrutura({ loja }: { loja: Loja }) {
             <button className="ml-2 underline" onClick={() => void descartarRejeitada(r.seq!)}>Entendi, descartar</button>
           </Aviso>
         ))}
-        {v === itens[0]!.id && <AtivarAvisos />}
+        {v === itens[0]!.id && <ConviteAvisos />}
         {v === "r-usuarios" ? <Usuarios {...t} acessos={loja.acessos} /> : Vista && <Vista key={v} {...t} />}
       </main>
 

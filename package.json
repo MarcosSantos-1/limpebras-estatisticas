@@ -9,7 +9,8 @@
     "test": "pnpm -r test",
     "db:migrate": "pnpm --filter @limpebras/db migrate",
     "db:importar": "pnpm --filter @limpebras/db importar",
-    "db:acessos": "pnpm --filter @limpebras/db acessos"
+    "db:acessos": "pnpm --filter @limpebras/db acessos",
+    "db:teste": "pnpm --filter @limpebras/db teste"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

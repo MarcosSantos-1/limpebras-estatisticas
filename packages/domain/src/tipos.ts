@@ -21,10 +21,10 @@ export type Reembolso = { id: string; num: number; mat: string; lote: string; da
 export type Ficha = { status: "ABERTO" | "EM_ACOMPANHAMENTO" | "FINALIZADO"; eventos: { em: string; por: string; tipo: string; texto: string }[] };
 
 export type Anexo = { id: string; nome: string; ext: string; tipo: string; tam: number; sha?: string };
-export type Comunicado = { id: string; num: number; titulo: string; texto: string; rem: string; remNome: string; remPerfil: Perfil; em: string; anexos: Anexo[]; dest: { mat: string; perfil: Perfil; lido: string | null }[] };
+export type Comunicado = { id: string; num: number; titulo: string; texto: string; rem: string; remNome: string; remPerfil: Perfil; em: string; importante?: boolean; anexos: Anexo[]; dest: { mat: string; perfil: Perfil; lido: string | null }[] };
 
 export type ImportacaoRH = { id: string; em: string; por: string; arquivo: string; formato: string; ini: string; fim: string; lotes: string[]; n: number; ignorados: number; enviados: string[]; rascunho: string[] };
-export type Config = { devolucaoRH: "FISCAL" | "ENCARREGADO"; etapaEspecial: boolean; tentativas1: number; tentativas2: number };
+export type Config = { devolucaoRH: "FISCAL" | "ENCARREGADO"; etapaEspecial: boolean; tentativas1: number; tentativas2: number; feriadosAuto?: number[] };
 
 export type Notificacao = { id: string; para: string; em: string; txt: string; key?: string | null; lida: boolean };
 export type Auditoria = { id: string; em: string; por: string; acao: string; ent: string; antes: string; depois: string; just: string };

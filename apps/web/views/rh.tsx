@@ -1,11 +1,12 @@
 "use client";
 
 import {
-  type Perfil, DSEM_L, ROT_PERFIL, addDias, buscaCasa, casosConsecutivos, competencias, cmpPessoa, colab, colabsLote, consultaGer, coordResp, diaSemana, fichaDe, fmtEm, fmtL, lotesEnc, lotesFiscal, nomeU, presencaPorLote, resumoDias, situacaoLote, statusDia,
+  type Feriado, type Perfil, type Usuario, DSEM_L, ROT_PERFIL, addDias, buscaCasa, casosConsecutivos, cmpUsuario, ehAdmin, competencias, cmpPessoa, colab, colabsLote, consultaGer, coordResp, diaSemana, fichaDe, fmtEm, fmtL, lotesEnc, lotesFiscal, nomeU, presencaPorLote, resumoDias, situacaoLote, statusDia,
 } from "@limpebras/domain";
 import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { Search, ShieldCheck } from "lucide-react";
 import { Abas, Aviso, BuscaPessoa, Button, Cartao, Cod, Data, Escolha, Etiqueta, Filtros, Indicadores, Marca, Tabela, Texto, Titulo, abrirJanela, campoMotivo } from "@/components/ui";
+import { CartaoAvisos } from "@/components/avisos";
 import { agir, atualizar, avisar, pedir } from "@/lib/loja";
 import { ir } from "@/lib/rota";
 import { ListaDias } from "./campo";
@@ -177,7 +178,8 @@ export function mostrarCodigo(nome: string, mat: string, codigo: string) {
       <>
         <p><b>{nome}</b> (matrícula {mat})</p>
         <p className="text-2xl font-semibold tracking-widest tabular-nums">{codigo}</p>
-        <p className="text-muted">Entregue pessoalmente. O código aparece só agora e não fica na auditoria.</p>
+        <div><Button size="sm" variant="secondary" semIcone onPress={() => void navigator.clipboard?.writeText(codigo).then(() => avisar("Código copiado.", "ok"))}>Copiar código</Button></div>
+        <p className="text-muted">Entregue pessoalmente. O código aparece só agora e não fica na auditoria. Se perder, é só gerar outro (o anterior deixa de valer).</p>
       </>
     ),
   });
@@ -196,11 +198,17 @@ async function acaoUsuario(corpo: Record<string, string>) {
   }
 }
 
-export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?: Record<string, { ativado: boolean; tentativas: number }> }) {
+type Acessos = Record<string, { ativado: boolean; tentativas: number }>;
+
+export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?: Acessos }) {
   const [q, setQ] = useState("");
+  const [sit, setSit] = useState("todos");
+  const situacao = (x: Usuario) => (!x.ativo ? "bloqueado" : acessos?.[x.mat]?.ativado ? "ativo" : "aguardando");
+  const contar = (s: string) => st.usuarios.filter((x) => s === "todos" || situacao(x) === s).length;
   const novo = () =>
     abrirJanela({
       titulo: "Novo usuário",
+      corpo: <p className="text-muted">Ao criar, o sistema gera um código de ativação. A pessoa usa “Primeiro acesso” na tela de login para criar a própria senha.</p>,
       campos: [
         { k: "mat", tipo: "texto", rotulo: "Matrícula" },
         { k: "nome", tipo: "texto", rotulo: "Nome completo" },
@@ -213,10 +221,10 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?:
         return r;
       },
     });
-  const comMotivo = (titulo: string, op: string, mat: string, nome: string, perigo = false) =>
+  const comMotivo = (titulo: string, op: string, mat: string, nome: string, corpo?: string, perigo = false) =>
     abrirJanela({
       titulo,
-      corpo: op === "codigo" ? <p>A senha atual deixa de valer. A pessoa usa “Primeiro acesso” com o código.</p> : undefined,
+      corpo: corpo ? <p>{corpo}</p> : undefined,
       campos: [campoMotivo()],
       perigo,
       aoConfirmar: async (v) => {
@@ -225,29 +233,42 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?:
         return r;
       },
     });
+  const lista = st.usuarios.filter((x) => buscaCasa(x.mat, x.nome, q) && (sit === "todos" || situacao(x) === sit)).sort(cmpUsuario(ordem));
   return (
     <>
-      <Titulo sub="Acesso por matrícula e senha. O primeiro acesso usa um código entregue pelo RH." acao={<Button onPress={novo}>Novo usuário</Button>}>Usuários e permissões</Titulo>
+      <Titulo sub="Acesso por matrícula e senha. O primeiro acesso usa um código entregue pelo RH. Administradores aparecem primeiro." acao={<Button onPress={novo}>Novo usuário</Button>}>Usuários e permissões</Titulo>
+      <Abas atual={sit} onChange={setSit} itens={[{ id: "todos", rotulo: `Todos (${contar("todos")})` }, { id: "aguardando", rotulo: `Aguardando 1º acesso (${contar("aguardando")})` }, { id: "ativo", rotulo: `Ativos (${contar("ativo")})` }, { id: "bloqueado", rotulo: `Bloqueados (${contar("bloqueado")})` }]} />
       <Filtros><Texto rotulo="Buscar" valor={q} onChange={setQ} /></Filtros>
       <Cartao>
         <Tabela
+          key={`${q}|${sit}`}
+          busca={false}
           cab={["Matrícula", "Nome", "Perfil", "Lotes", "Situação", "Último acesso", ""]}
-          linhas={st.usuarios.filter((x) => buscaCasa(x.mat, x.nome, q)).sort(cmpPessoa(ordem)).map((x) => {
-            const lotes = x.perfil === "RH" ? "Todos" : consultaGer(x) ? "Todos (consulta)" : (x.perfil === "FISCAL" ? lotesFiscal(st, x, hoje) : lotesEnc(st, x, hoje)).map((l) => l.id).join(", ") || "—";
+          linhas={lista.map((x) => {
+            const admin = ehAdmin(x);
+            const lotes = admin ? "Todos" : consultaGer(x) ? "Todos (consulta)" : (x.perfil === "FISCAL" ? lotesFiscal(st, x, hoje) : lotesEnc(st, x, hoje)).map((l) => l.id).join(", ") || "—";
             const a = acessos?.[x.mat];
+            const s = situacao(x);
             return {
               key: x.mat,
               cel: [
                 x.mat,
                 x.nome,
-                ROT_PERFIL[x.perfil],
+                admin ? <span key="p" className="inline-flex items-center gap-1.5"><ShieldCheck size={15} aria-hidden /> Administrador</span> : ROT_PERFIL[x.perfil],
                 <div key="l" className="max-w-48 text-xs">{lotes}</div>,
-                !x.ativo ? <Etiqueta key="s" tom="bad">Bloqueado</Etiqueta> : a?.ativado ? <Etiqueta key="s" tom="ok">Ativo</Etiqueta> : <Etiqueta key="s" tom="alerta">Aguardando 1º acesso</Etiqueta>,
+                s === "bloqueado" ? <Etiqueta key="s" tom="bad">Bloqueado</Etiqueta> : s === "ativo" ? <Etiqueta key="s" tom="ok">Ativo</Etiqueta> : <Etiqueta key="s" tom="alerta">Aguardando 1º acesso</Etiqueta>,
                 x.ultimo ? fmtEm(x.ultimo) : "—",
                 <div key="b" className="flex flex-wrap gap-1">
                   {(a?.tentativas ?? 0) >= st.config.tentativas1 && <Button size="sm" onPress={() => comMotivo(`Liberar tentativas de ${x.nome}`, "liberar", x.mat, x.nome)}>Liberar</Button>}
-                  {x.mat !== eu.mat && <Button size="sm" variant="ghost" onPress={() => comMotivo(`${x.ativo ? "Bloquear" : "Desbloquear"} ${x.nome}`, "bloquear", x.mat, x.nome, x.ativo)}>{x.ativo ? "Bloquear" : "Desbloquear"}</Button>}
-                  <Button size="sm" variant="tertiary" onPress={() => comMotivo(`Gerar código para ${x.nome}`, "codigo", x.mat, x.nome)}>Gerar código</Button>
+                  {admin ? (
+                    <span className="pequeno muted" title="Administradores não são bloqueados nem têm código ou senha alterados pela tela.">Protegido</span>
+                  ) : (
+                    <>
+                      {s === "aguardando" && <Button size="sm" variant="tertiary" onPress={() => comMotivo(`Gerar novo código para ${x.nome}`, "codigo", x.mat, x.nome, "O código anterior deixa de valer. A pessoa usa “Primeiro acesso” com o novo código.")}>Gerar novo código</Button>}
+                      {s === "ativo" && <Button size="sm" variant="tertiary" onPress={() => comMotivo(`Resetar a senha de ${x.nome}`, "resetar", x.mat, x.nome, "A senha atual deixa de valer e a pessoa volta para “Aguardando 1º acesso”. Ela recebe um novo código para criar outra senha.")}>Resetar senha</Button>}
+                      {x.mat !== eu.mat && <Button size="sm" variant="ghost" onPress={() => comMotivo(`${x.ativo ? "Bloquear" : "Desbloquear"} ${x.nome}`, "bloquear", x.mat, x.nome, undefined, x.ativo)}>{x.ativo ? "Bloquear" : "Desbloquear"}</Button>}
+                    </>
+                  )}
                 </div>,
               ],
             };
@@ -302,13 +323,50 @@ export function Ferias({ st, hoje, ordem }: Tela) {
   );
 }
 
-export function Feriados({ st }: Tela) {
+type Sugestao = { ano: number; origem: string; itens: (Feriado & { existe: boolean })[] };
+
+export function Feriados({ st, hoje }: Tela) {
+  const [buscando, setBuscando] = useState(false);
+  const anoAtual = Number(hoje.slice(0, 4));
+  const [ano, setAno] = useState(String(anoAtual));
+  async function buscar() {
+    setBuscando(true);
+    try {
+      const { status, dados } = await pedir<Sugestao>(`feriados/sugestao?ano=${ano}`);
+      if (status !== 200) return avisar(dados.erro ?? "Não foi possível consultar os feriados agora.", "bad");
+      const novos = dados.itens.filter((f) => !f.existe);
+      if (!novos.length) return avisar(`Os ${dados.itens.length} feriados de ${ano} já estão cadastrados.`, "ok");
+      abrirJanela({
+        titulo: `Feriados de ${ano} em São Paulo`,
+        corpo: <p className="text-muted">Fonte: {dados.origem}. {dados.itens.length - novos.length} já cadastrado(s). Desmarque o que não vale para a operação.</p>,
+        campos: [{ k: "sel", tipo: "lista", rotulo: `Novos (${novos.length})`, opcoes: novos.map((f) => ({ id: f.data, rotulo: `${fmtL(f.data)} · ${DSEM_L[diaSemana(f.data)]!.slice(0, 3)} · ${f.nome} (${f.abr})` })), inicial: novos.map((f) => f.data).join(",") }],
+        ok: "Cadastrar selecionados",
+        aoConfirmar: (v) => {
+          const marcados = new Set((v.sel ?? "").split(",").filter(Boolean));
+          const itens = novos.filter((f) => marcados.has(f.data)).map(({ existe: _, ...f }) => f);
+          if (!itens.length) return { erro: "Marque ao menos um feriado." };
+          return agir({ tipo: "feriado.importar", itens, origem: dados.origem });
+        },
+      });
+    } catch {
+      avisar("Sem conexão. Esta consulta precisa de internet.", "bad");
+    } finally {
+      setBuscando(false);
+    }
+  }
   const [data, setData] = useState("");
   const [nome, setNome] = useState("");
   const [abr, setAbr] = useState("Nacional");
   return (
     <>
       <Titulo sub="Aparecem em vermelho na estatística, junto com os domingos.">Feriados e dias especiais</Titulo>
+      <Cartao titulo="Feriados de São Paulo (automático)">
+        <p className="text-sm text-muted">O sistema cadastra sozinho os feriados nacionais, estaduais e municipais da cidade de São Paulo do ano atual e do próximo (fonte: BrasilAPI e regras da cidade). Anos já sincronizados: <b>{(st.config.feriadosAuto ?? []).join(", ") || "nenhum ainda"}</b>. Você pode remover ou incluir dias à mão; o que for removido não volta sozinho.</p>
+        <div className="mt-3 grid items-end gap-3 sm:grid-cols-[200px_auto]">
+          <Escolha rotulo="Ano" valor={ano} onChange={setAno} opcoes={[anoAtual - 1, anoAtual, anoAtual + 1, anoAtual + 2].filter((a) => a >= 2026).map((a) => ({ id: String(a), rotulo: String(a) }))} />
+          <div><Button variant="secondary" isDisabled={buscando} onPress={() => void buscar()}>{buscando ? "Consultando…" : "Conferir feriados do ano"}</Button></div>
+        </div>
+      </Cartao>
       <Cartao titulo="Cadastrar feriado">
         <div className="grid gap-3 md:grid-cols-3">
           <Data rotulo="Data" valor={data} onChange={setData} />
@@ -421,6 +479,7 @@ export function Notificacoes(t: Tela) {
   const l = st.notif.filter((n) => n.para === u.mat).reverse();
   const abrir = (id: string, key: string) => {
     void agir({ tipo: "notif.ler", id }, true);
+    if (key.startsWith("com:")) return ir("com-ver", { id: key.slice(4) });
     const e = st.est[key];
     if (!e) return;
     if (u.perfil === "RH") return ir("r-conferir", { k: key });
@@ -434,6 +493,7 @@ export function Notificacoes(t: Tela) {
   return (
     <>
       <Titulo acao={l.some((n) => !n.lida) && <Button variant="secondary" onPress={() => void agir({ tipo: "notif.ler" }, true)}>Marcar todas como lidas</Button>}>Notificações</Titulo>
+      <CartaoAvisos />
       <Cartao>
         {l.length ? (
           <ul className="flex flex-col gap-1">

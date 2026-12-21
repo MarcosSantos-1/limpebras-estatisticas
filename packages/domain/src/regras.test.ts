@@ -66,3 +66,38 @@ test("cadastros são exclusivos do RH", () => {
   assert.ok(fazer("2", { tipo: "feriado.criar", data: "2026-12-25", nome: "Natal", abr: "Nacional" }).erro);
   assert.equal(fazer("4", { tipo: "feriado.criar", data: "2026-12-25", nome: "Natal", abr: "Nacional" }).erro, undefined);
 });
+
+test("feriados de São Paulo: Páscoa, Corpus Christi e importação sem duplicar", async () => {
+  const { pascoa, feriadosSP } = await import("./feriados.ts");
+  assert.equal(pascoa(2026), "2026-04-05");
+  assert.equal(pascoa(2027), "2027-03-28");
+  const f = feriadosSP(2026);
+  assert.equal(f.find((x) => x.nome === "Corpus Christi")?.data, "2026-06-04");
+  assert.equal(f.find((x) => x.nome === "Sexta-feira Santa")?.data, "2026-04-03");
+  assert.ok(f.some((x) => x.data === "2026-01-25" && x.abr === "Municipal"));
+  assert.ok(f.some((x) => x.data === "2026-07-09" && x.abr === "Estadual"));
+  // A API nacional não traz Carnaval nem duplica o que já existe.
+  const api = [{ date: "2026-02-17", name: "Carnaval" }, { date: "2026-12-25", name: "Natal" }, { date: "2026-05-02", name: "Novo feriado federal" }];
+  const m = feriadosSP(2026, api);
+  assert.ok(!m.some((x) => x.data === "2026-02-17"));
+  assert.equal(m.filter((x) => x.data === "2026-12-25").length, 1);
+  assert.ok(m.some((x) => x.data === "2026-05-02"));
+  const { st, fazer } = cenario();
+  assert.equal(fazer("4", { tipo: "feriado.importar", itens: f }).erro, undefined);
+  assert.equal(st.feriados.length, f.length);
+  assert.ok(fazer("4", { tipo: "feriado.importar", itens: f }).erro);
+  assert.ok(fazer("2", { tipo: "feriado.importar", itens: f }).erro);
+});
+
+test("comunicado avisa os destinatários e o lembrete só vai a quem não leu", () => {
+  const { st, fazer } = cenario();
+  const r = fazer("4", { tipo: "comunicado.enviar", envio: { titulo: "Aviso", texto: "Texto", perfis: ["FISCAL", "ENCARREGADO"], usuarios: [], importante: true }, anexos: [] });
+  assert.equal(r.erro, undefined);
+  assert.equal(st.notif.filter((n) => n.key?.startsWith("com:")).length, 2);
+  const id = st.com[0]!.id;
+  fazer("1", { tipo: "comunicado.ler", id });
+  st.notif.length = 0;
+  assert.equal(fazer("4", { tipo: "comunicado.lembrar", id }).erro, undefined);
+  assert.deepEqual(st.notif.map((n) => n.para), ["2"]);
+  assert.ok(fazer("1", { tipo: "comunicado.lembrar", id }).erro);
+});

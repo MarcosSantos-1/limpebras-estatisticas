@@ -1,11 +1,11 @@
 import { fmt, fmtL } from "./datas.ts";
-import { comCod, comLer, comValidarEnvio, type EnvioComunicado } from "./comunicados.ts";
+import { comCod, comLembrar, comLer, comValidarEnvio, type EnvioComunicado } from "./comunicados.ts";
 import { IMPORTADORES, analisarPlanilha, validarRelatorio, type Relatorio, type TipoImport } from "./importacao.ts";
 import {
   STATUS, TEXTO_CONSEC_RH, alertasDia, aplicarAusenciasCadastradas, atestadoDe, bloqueioEnvio, casosConsecutivos, chaveDia, codigo, colab, colabsLote,
   coordResp, encarregadosDe, est, feriado, feriasDe, fiscaisDe, limparIndice, lote, lotesEnc, nomeU, podeEncDecidir, podeFiscalEditar, problemas, rhs, usuario,
 } from "./regras.ts";
-import type { Anexo, Estado, Estatistica, Itens, Reembolso, StatusDia, StatusReemb, Usuario } from "./tipos.ts";
+import type { Anexo, Estado, Feriado, Estatistica, Itens, Reembolso, StatusDia, StatusReemb, Usuario } from "./tipos.ts";
 
 export type Acao =
   | { tipo: "estatistica.salvar"; lote: string; data: string; itens: Itens }
@@ -32,6 +32,7 @@ export type Acao =
   | { tipo: "ferias.cancelar"; id: string; motivo: string }
   | { tipo: "feriado.criar"; data: string; nome: string; abr: string }
   | { tipo: "feriado.remover"; data: string; motivo: string }
+  | { tipo: "feriado.importar"; itens: Feriado[]; origem?: string }
   | { tipo: "sub.criar"; titular: string; subst: string; ini: string; fim: string; motivo: string }
   | { tipo: "sub.encerrar"; id: string; motivo: string }
   | { tipo: "codigo.flag"; cod: string; campo: "motivo" | "horario" | "ativo"; valor: boolean }
@@ -40,6 +41,7 @@ export type Acao =
   | { tipo: "importar.relatorio"; relatorio: Relatorio }
   | { tipo: "comunicado.enviar"; envio: EnvioComunicado; anexos: Anexo[] }
   | { tipo: "comunicado.ler"; id: string }
+  | { tipo: "comunicado.lembrar"; id: string }
   | { tipo: "auditar"; acao: string; ent: string; depois?: string };
 
 /** Ações de campo que podem ser feitas sem sinal e enviadas depois. */
@@ -430,6 +432,15 @@ function cadastro(c: Contexto, a: AcaoRH): Resultado {
       st.feriados.push({ data: a.data, nome: a.nome.trim(), abr: a.abr });
       c.aud("Cadastrou feriado", `Feriado ${fmtL(a.data)}`, "", `${a.nome} · ${a.abr}`);
       return ok("Feriado cadastrado.");
+    case "feriado.importar": {
+      const novos = a.itens.filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.data) && x.nome.trim() && !feriado(st, x.data));
+      const vistos = new Set<string>();
+      const unicos = novos.filter((x) => !vistos.has(x.data) && !!vistos.add(x.data));
+      if (!unicos.length) return erro("Esses feriados já estão cadastrados.");
+      for (const x of unicos) st.feriados.push({ data: x.data, nome: x.nome.trim().slice(0, 120), abr: x.abr });
+      c.aud("Importou feriados", "Feriados", "", `${unicos.length} feriado(s): ${unicos.map((x) => fmtL(x.data).slice(0, 5)).join(", ")}`, a.origem ?? "");
+      return ok(`${unicos.length} feriado(s) cadastrado(s).`);
+    }
     case "feriado.remover": {
       const f = feriado(st, a.data);
       if (!f) return erro("Feriado não encontrado.");
@@ -549,13 +560,17 @@ function despachar(c: Contexto, a: Acao): Resultado {
       const v = comValidarEnvio(c.st, c.u, a.envio, a.anexos.length);
       if ("erro" in v) return erro(v.erro);
       const num = c.st.com.reduce((m, x) => Math.max(m, x.num), 0) + 1;
-      c.st.com.push({ id: c.id(), num, titulo: v.titulo, texto: v.texto, rem: c.u.mat, remNome: c.u.nome, remPerfil: c.u.perfil, em: c.agora, anexos: a.anexos, dest: v.lista.map((x) => ({ mat: x.mat, perfil: x.perfil, lido: null })) });
+      const id = c.id();
+      c.st.com.push({ id, num, titulo: v.titulo, texto: v.texto, rem: c.u.mat, remNome: c.u.nome, remPerfil: c.u.perfil, em: c.agora, anexos: a.anexos, dest: v.lista.map((x) => ({ mat: x.mat, perfil: x.perfil, lido: null })), ...(a.envio.importante ? { importante: true } : {}) });
+      c.notificar(v.lista.map((x) => x.mat), `${a.envio.importante ? "Comunicado importante" : "Novo comunicado"} de ${c.u.nome}: ${v.titulo}`, `com:${id}`);
       c.aud("Enviou comunicado", `Comunicado ${comCod({ num })}`, "", `“${v.titulo}” · ${v.lista.length} destinatário(s)`);
       return ok(`Comunicado enviado para ${v.lista.length} destinatário(s).`);
     }
     case "comunicado.ler":
       comLer(c, a.id);
       return ok("");
+    case "comunicado.lembrar":
+      return comLembrar(c, a.id);
     case "auditar":
       c.aud(a.acao.slice(0, 120), a.ent.slice(0, 200), "", (a.depois ?? "").slice(0, 300));
       return ok("");

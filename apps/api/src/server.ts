@@ -4,15 +4,16 @@ import compress from "@fastify/compress";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import {
-  anexos, acoesAplicadas, auditoria, carregarEstado, conferirHash, credenciais, criarBanco, documentos, gerarHash, gravarDiferencas,
+  anexos, acoesAplicadas, assinaturasPush, auditoria, carregarEstado, conferirHash, credenciais, criarBanco, documentos, gerarHash, gravarDiferencas,
   gravarDocumentos, gravarRastros, notificacoes, novoCodigo, sessoes, sha256, type Executor,
 } from "@limpebras/db";
 import {
-  type Acao, type Estado, type Perfil, type Usuario, COM_EXT, COM_MIME, ROT_PERFIL, agoraSP, comExt, comPodeVer, comValidarArquivo, contexto, executar, hojeSP,
+  type Acao, type Estado, type Notificacao, type Perfil, type Usuario, APP_NOME, COM_EXT, COM_MIME, ROT_PERFIL, agoraSP, comExt, comPodeVer, comValidarArquivo, contexto, ehAdmin, executar, feriadosSP, hojeSP,
 } from "@limpebras/domain";
 import { config } from "dotenv";
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
+import webpush from "web-push";
 import { z } from "zod";
 import { armazenamento } from "./arquivos.ts";
 import { recortar } from "./visao.ts";
@@ -20,7 +21,16 @@ import { recortar } from "./visao.ts";
 const raiz = (a: string) => fileURLToPath(new URL(`../../../${a}`, import.meta.url));
 config({ path: [raiz(".env.local"), raiz(".env")], quiet: true });
 
-const env = z.object({ DATABASE_URL: z.string().min(1), PORT: z.coerce.number().default(3001), NODE_ENV: z.string().optional() }).parse(process.env);
+const env = z
+  .object({
+    DATABASE_URL: z.string().min(1),
+    PORT: z.coerce.number().default(3001),
+    NODE_ENV: z.string().optional(),
+    VAPID_PUBLIC_KEY: z.string().optional(),
+    VAPID_PRIVATE_KEY: z.string().optional(),
+    VAPID_SUBJECT: z.string().default("mailto:rh@limpebrassp.com.br"),
+  })
+  .parse(process.env);
 const { db } = criarBanco(env.DATABASE_URL);
 const arquivos = armazenamento(process.env);
 const producao = env.NODE_ENV === "production";
@@ -31,6 +41,9 @@ await app.register(compress);
 const ipDe = (req: FastifyRequest) => String(req.headers["x-cliente-ip"] ?? req.headers["fly-client-ip"] ?? req.ip);
 await app.register(rateLimit, { max: 300, timeWindow: "1 minute", keyGenerator: ipDe });
 const limiteLogin = { config: { rateLimit: { max: 20, timeWindow: "1 minute", keyGenerator: ipDe } } };
+
+const pushLigado = !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
+if (pushLigado) webpush.setVapidDetails(env.VAPID_SUBJECT, env.VAPID_PUBLIC_KEY!, env.VAPID_PRIVATE_KEY!);
 
 const ambiente = () => ({ hoje: hojeSP(), agora: agoraSP(), id: () => randomUUID() });
 const recusar = (res: FastifyReply, codigo: number, erro: string) => res.code(codigo).send({ erro });
@@ -126,7 +139,12 @@ app.post("/sair", async (req, res) => {
 });
 
 /* ---------- leitura ---------- */
+let feriadosEm = "";
 app.get("/estado", async (req, res) => {
+  if (feriadosEm !== hojeSP()) {
+    feriadosEm = hojeSP();
+    void sincronizarFeriados().catch((e) => app.log.error(e));
+  }
   const st = await carregarEstado(db);
   const u = await quem(req, st);
   if (!u) return recusar(res, 401, "Sessão encerrada.");
@@ -203,8 +221,11 @@ app.post("/acao", { bodyLimit: 4 * 1024 * 1024 }, async (req, res) => {
     const corpo = r.erro ? { erro: r.erro } : { msg: r.msg, codigos };
     // Só o que não tem segredo é guardado para repetição.
     await tx.insert(acoesAplicadas).values({ id: b.data.id, mat: u.mat, resultado: r.erro ? { erro: r.erro } : { msg: r.msg } }).onConflictDoNothing();
-    return { status: r.erro ? 422 : 200, corpo };
+    return { status: r.erro ? 422 : 200, corpo, novas: r.erro ? [] : st.notif };
   });
+  // Depois de gravar, os avisos chegam também ao aparelho (celular ou computador).
+  const novas = "novas" in saida ? (saida.novas ?? []) : [];
+  if (novas.length) void enviarPush(novas).catch((e) => app.log.error(e));
   return res.code(saida.status).send(saida.corpo);
 });
 
@@ -220,6 +241,7 @@ const PERFIS = ["FISCAL", "ENCARREGADO", "SUPERVISOR", "GERENCIA", "RH"] as cons
 const corpoUsuario = z.discriminatedUnion("op", [
   z.object({ op: z.literal("novo"), mat: z.string().regex(/^\d{1,10}$/, "A matrícula deve ter só números."), nome: z.string().trim().min(5, "Informe o nome completo.").max(120), perfil: z.enum(PERFIS) }),
   z.object({ op: z.literal("codigo"), mat: z.string(), motivo: z.string().trim().min(10, "Escreva o motivo com pelo menos 10 caracteres.") }),
+  z.object({ op: z.literal("resetar"), mat: z.string(), motivo: z.string().trim().min(10, "Escreva o motivo com pelo menos 10 caracteres.") }),
   z.object({ op: z.literal("bloquear"), mat: z.string(), motivo: z.string().trim().min(10, "Escreva o motivo com pelo menos 10 caracteres.") }),
   z.object({ op: z.literal("liberar"), mat: z.string(), motivo: z.string().trim().min(10, "Escreva o motivo com pelo menos 10 caracteres.") }),
 ]);
@@ -239,10 +261,16 @@ app.post("/usuarios", async (req, res) => {
       return { status: 200, corpo: { msg: "Usuário criado.", codigo: await gerarCodigo(tx, d.mat) } };
     }
     if (!alvo) return { status: 404, corpo: { erro: "Usuário não encontrado." } };
-    if (d.op === "codigo") {
+    const protegido = ehAdmin(alvo) && ["codigo", "resetar", "bloquear"].includes(d.op);
+    if (protegido) return { status: 403, corpo: { erro: "Administradores não podem ser bloqueados nem ter código ou senha alterados pela tela. Em caso de necessidade, use o comando de acessos no servidor." } };
+    if (d.op === "codigo" || d.op === "resetar") {
+      const [cred] = await tx.select().from(credenciais).where(eq(credenciais.mat, alvo.mat));
+      const ativado = !!cred?.senha;
+      if (d.op === "codigo" && ativado) return { status: 422, corpo: { erro: "Este usuário já criou a senha. Use “Resetar senha” para ele receber um novo código." } };
+      if (d.op === "resetar" && !ativado) return { status: 422, corpo: { erro: "Este usuário ainda não criou a senha. Use “Gerar novo código”." } };
       const codigo = await gerarCodigo(tx, alvo.mat);
-      await registrar(tx, eu.mat, "Gerou código de ativação", `Usuário ${alvo.mat}`, "código gerado (não registrado)", d.motivo);
-      return { status: 200, corpo: { msg: "Código gerado.", codigo } };
+      await registrar(tx, eu.mat, d.op === "resetar" ? "Resetou a senha do usuário" : "Gerou novo código de ativação", `Usuário ${alvo.mat}`, d.op === "resetar" ? "senha ativa" : "aguardando 1º acesso", "aguardando 1º acesso (código não registrado)", d.motivo);
+      return { status: 200, corpo: { msg: d.op === "resetar" ? "Senha resetada. O usuário volta para “Aguardando 1º acesso”." : "Novo código gerado.", codigo } };
     }
     if (d.op === "liberar") {
       await tx.update(credenciais).set({ tentativas: 0, bloqueadoAte: null }).where(eq(credenciais.mat, alvo.mat));
@@ -259,6 +287,99 @@ app.post("/usuarios", async (req, res) => {
     return { status: 200, corpo: { msg: "Situação do usuário atualizada." } };
   });
   return res.code(saida.status).send(saida.corpo);
+});
+
+/* ---------- feriados (API pública + regras de São Paulo) ---------- */
+async function buscarFeriados(ano: number) {
+  try {
+    const r = await fetch(`https://brasilapi.com.br/api/feriados/v1/${ano}`, { signal: AbortSignal.timeout(6000), headers: { accept: "application/json" } });
+    if (r.ok) {
+      const dados = (await r.json()) as { date: string; name: string }[];
+      if (Array.isArray(dados) && dados.length) return { itens: feriadosSP(ano, dados), origem: "BrasilAPI + regras da cidade de São Paulo" };
+    }
+  } catch (e) {
+    app.log.warn(`BrasilAPI indisponível: ${(e as Error).message}`);
+  }
+  return { itens: feriadosSP(ano), origem: "regras locais da cidade de São Paulo (BrasilAPI indisponível)" };
+}
+/** Cadastra sozinho os feriados do ano atual e do próximo, uma vez por ano. O RH ainda pode remover ou incluir à mão. */
+async function sincronizarFeriados() {
+  const ano = Number(hojeSP().slice(0, 4));
+  for (const a of [ano, ano + 1]) {
+    const { itens, origem } = await buscarFeriados(a);
+    await escrever(async (tx) => {
+      const st = await carregarEstado(tx);
+      if ((st.config.feriadosAuto ?? []).includes(a)) return;
+      const antes = documentos(st);
+      const sistema: Usuario = { mat: "sistema", nome: "Sistema", perfil: "RH", ativo: true };
+      executar(st, sistema, { tipo: "feriado.importar", itens, origem: `Automático: ${origem}` }, ambiente());
+      st.config.feriadosAuto = [...(st.config.feriadosAuto ?? []), a];
+      await gravarDiferencas(tx, antes, st);
+      await gravarRastros(tx, st);
+    });
+  }
+}
+app.get<{ Querystring: { ano?: string } }>("/feriados/sugestao", async (req, res) => {
+  const st = await carregarEstado(db);
+  const u = await quem(req, st);
+  if (u?.perfil !== "RH") return recusar(res, 403, "Somente o RH consulta feriados.");
+  const ano = Number(req.query.ano ?? hojeSP().slice(0, 4));
+  if (!Number.isInteger(ano) || ano < 2026 || ano > 2100) return recusar(res, 400, "Ano inválido.");
+  const { itens, origem } = await buscarFeriados(ano);
+  const cadastrados = new Set(st.feriados.map((f) => f.data));
+  return { ano, origem, itens: itens.map((f) => ({ ...f, existe: cadastrados.has(f.data) })) };
+});
+
+/* ---------- avisos no aparelho (Web Push) ---------- */
+async function enviarPush(novas: Notificacao[]) {
+  if (!pushLigado || !novas.length) return;
+  const subs = await db.select().from(assinaturasPush).where(inArray(assinaturasPush.mat, [...new Set(novas.map((n) => n.para))]));
+  if (!subs.length) return;
+  const mortas: string[] = [];
+  await Promise.allSettled(
+    novas.flatMap((n) =>
+      subs.filter((s) => s.mat === n.para).map(async (s) => {
+        const url = n.key?.startsWith("com:") ? `/#/com-ver?id=${n.key.slice(4)}` : "/#/notif";
+        const carga = JSON.stringify({ titulo: APP_NOME, corpo: n.txt.slice(0, 200), url, tag: n.key ?? n.id });
+        try {
+          await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, carga, { TTL: 86_400, urgency: "high" });
+        } catch (e) {
+          const codigo = (e as { statusCode?: number }).statusCode;
+          if (codigo === 404 || codigo === 410) mortas.push(s.endpoint);
+          else app.log.warn(`push falhou (${codigo ?? "?"})`);
+        }
+      }),
+    ),
+  );
+  if (mortas.length) await db.delete(assinaturasPush).where(inArray(assinaturasPush.endpoint, mortas));
+}
+
+app.get("/push/chave", async () => ({ chave: pushLigado ? env.VAPID_PUBLIC_KEY : null }));
+const corpoPush = z.object({ endpoint: z.url().max(1000), keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }) });
+app.post("/push/assinar", async (req, res) => {
+  const b = corpoPush.safeParse(req.body);
+  const u = await quem(req, await carregarEstado(db));
+  if (!u) return recusar(res, 401, "Sessão encerrada.");
+  if (!pushLigado) return recusar(res, 503, "Avisos no aparelho ainda não foram configurados no servidor.");
+  if (!b.success) return recusar(res, 400, "Assinatura inválida.");
+  const v = { endpoint: b.data.endpoint, mat: u.mat, p256dh: b.data.keys.p256dh, auth: b.data.keys.auth, agente: String(req.headers["user-agent"] ?? "").slice(0, 200) };
+  await db.insert(assinaturasPush).values(v).onConflictDoUpdate({ target: assinaturasPush.endpoint, set: v });
+  return { ok: true };
+});
+app.post("/push/cancelar", async (req, res) => {
+  const b = z.object({ endpoint: z.string().max(1000) }).safeParse(req.body);
+  if (!b.success) return recusar(res, 400, "Assinatura inválida.");
+  await db.delete(assinaturasPush).where(eq(assinaturasPush.endpoint, b.data.endpoint));
+  return { ok: true };
+});
+app.post("/push/teste", async (req, res) => {
+  const u = await quem(req, await carregarEstado(db));
+  if (!u) return recusar(res, 401, "Sessão encerrada.");
+  if (!pushLigado) return recusar(res, 503, "Avisos no aparelho ainda não foram configurados no servidor.");
+  const [tem] = await db.select().from(assinaturasPush).where(eq(assinaturasPush.mat, u.mat)).limit(1);
+  if (!tem) return recusar(res, 422, "Este aparelho ainda não está cadastrado. Ative os avisos primeiro.");
+  await enviarPush([{ id: randomUUID(), para: u.mat, em: agoraSP(), txt: "Teste: se você está lendo isto, os avisos estão funcionando neste aparelho.", key: null, lida: true }]);
+  return { ok: true };
 });
 
 /* ---------- anexos ---------- */

@@ -50,6 +50,14 @@ export function cmpPessoa(ordem: OrdemPessoas = "mat") {
     return Number.isNaN(x) || Number.isNaN(y) ? a.mat.localeCompare(b.mat) : x - y;
   };
 }
+/** Administrador do sistema = perfil RH: não é bloqueado nem recebe código pela tela. */
+export const ehAdmin = (u?: Pick<Usuario, "perfil"> | null) => u?.perfil === "RH";
+const ORDEM_PERFIL: Perfil[] = ["RH", "GERENCIA", "SUPERVISOR", "ENCARREGADO", "FISCAL"];
+/** Lista de usuários: administradores primeiro, depois por perfil e matrícula/nome. */
+export function cmpUsuario(ordem: OrdemPessoas = "mat") {
+  const pessoa = cmpPessoa(ordem);
+  return (a: Usuario, b: Usuario) => ORDEM_PERFIL.indexOf(a.perfil) - ORDEM_PERFIL.indexOf(b.perfil) || pessoa(a, b);
+}
 export const colabsLote = (st: Estado, id: string, ordem?: OrdemPessoas) => st.colab.filter((c) => c.lote === id && c.ativo).sort(cmpPessoa(ordem));
 
 export const subsVigentes = (st: Estado, data: string) => st.subs.filter((s) => s.ativo && data >= s.ini && data <= s.fim);

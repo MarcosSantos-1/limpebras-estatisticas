@@ -29,8 +29,20 @@
   --foreground: var(--fg); --background: var(--bg); --border: var(--line); --field-background: var(--surface); --field-foreground: var(--fg); --overlay: var(--surface); --default: var(--neutro-bg);
   color-scheme: light;
 }
+/* Tema: "Automático" segue o aparelho; "Claro" e "Escuro" vêm do atributo data-tema, gravado no <html> (ver components/tema.tsx). */
+:root[data-tema="escuro"] {
+    --bg: #070e1f; --surface: #0f1a30; --surface2: #14223d; --fg: #e8eefb; --muted: #9aaac4; --line: #24365a;
+    --azul: #4f8cff; --azul-forte: #0a1f4d; --azul-claro: #16284d;
+    --ok: #34d399; --ok-bg: #0b3a2b; --warn: #fbbf24; --warn-bg: #3d2a08; --bad: #fb7185; --bad-bg: #431120;
+    --info: #7db0ff; --info-bg: #15306b; --roxo: #c4b5fd; --roxo-bg: #2e1d63; --neutro: #b8c5dc; --neutro-bg: #1b2a47;
+    --verm: #f87171; --verm-bg: #3f1519;
+    --sombra: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px -8px rgba(0, 0, 0, 0.5);
+    --sombra-alta: 0 2px 4px rgba(0, 0, 0, 0.5), 0 18px 36px -12px rgba(0, 0, 0, 0.7);
+    --accent: #4f8cff; --focus: #4f8cff;
+    color-scheme: dark;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-tema="claro"]) {
     --bg: #070e1f; --surface: #0f1a30; --surface2: #14223d; --fg: #e8eefb; --muted: #9aaac4; --line: #24365a;
     --azul: #4f8cff; --azul-forte: #0a1f4d; --azul-claro: #16284d;
     --ok: #34d399; --ok-bg: #0b3a2b; --warn: #fbbf24; --warn-bg: #3d2a08; --bad: #fb7185; --bad-bg: #431120;
@@ -548,3 +560,35 @@ table.grade { font-size: 0.78rem; border-collapse: separate; border-spacing: 0; 
 .grade th.tot, .grade td.tot { min-width: 44px; }
 .grade .cod { min-width: 24px; padding: 0 3px; font-size: 0.72rem; border-radius: 6px; }
 .grade th button { font-size: 0.72rem; }
+
+/* seletor de tema */
+.seg-tema { display: flex; width: 100%; }
+.seg-tema button { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.seg-tema.escuro { width: auto; }
+.login-tema { position: absolute; z-index: 2; top: max(14px, env(safe-area-inset-top, 0px)); right: 14px; }
+.menu-tema { padding: 6px 4px 4px; }
+.menu-tema .rotulo { display: block; padding: 0 8px 6px; }
+@media (max-width: 420px) { .seg-tema button span { display: none; } .seg-tema.escuro { width: auto; } }
+
+/* comunicados (lista) */
+.com-barra { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
+.com-busca { flex: 1 1 260px; max-width: 420px; }
+.com-grupo { display: flex; flex-direction: column; gap: 8px; }
+.com-grupo > h3.rotulo { padding-left: 4px; }
+.com-item { flex-direction: row; align-items: flex-start; gap: 12px; }
+.com-item.importante { border-left-color: var(--ambar); }
+.com-item.nao-lido .com-titulo { color: var(--fg); }
+.com-avatar { flex: none; width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; font-weight: 800; font-size: 0.85rem; color: #fff; background: var(--grad-prim); box-shadow: 0 6px 14px -8px var(--azul); }
+.com-item:not(.nao-lido) .com-avatar { background: linear-gradient(135deg, #64748b, #94a3b8); box-shadow: none; }
+.com-corpo { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.com-linha1 { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.com-titulo { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.98rem; }
+.com-item:not(.nao-lido) .com-titulo { font-weight: 600; }
+.com-hora { flex: none; font-size: 0.74rem; color: var(--muted); font-family: var(--f-num); }
+.com-previa { color: var(--muted); font-size: 0.86rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.com-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 0.76rem; color: var(--muted); margin-top: 2px; }
+.com-meta .pill { font-size: 0.68rem; padding: 1px 8px; }
+.com-leram { display: flex; flex-direction: column; gap: 4px; min-width: 90px; }
+.com-leram .trilho { height: 7px; background: var(--neutro-bg); border-radius: 999px; overflow: hidden; display: block; }
+.com-leram .ench { display: block; height: 100%; background: var(--grad-prim); border-radius: 999px; }
+@media (max-width: 899px) { .com-leram { align-items: flex-end; } .com-barra .abas { width: 100%; } .com-busca { max-width: none; } }

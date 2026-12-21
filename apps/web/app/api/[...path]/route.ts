@@ -12,7 +12,7 @@ async function repassar(req: Request, { params }: { params: Promise<{ path: stri
   }
   envio.set("x-cliente-ip", req.headers.get("fly-client-ip") ?? req.headers.get("x-nf-client-connection-ip") ?? "local");
   try {
-    const r = await fetch(`${base}/${path.map(encodeURIComponent).join("/")}`, {
+    const r = await fetch(`${base}/${path.map(encodeURIComponent).join("/")}${new URL(req.url).search}`, {
       method: req.method,
       headers: envio,
       body: req.method === "GET" ? undefined : await req.arrayBuffer(),

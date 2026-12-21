@@ -75,3 +75,17 @@ export const anexos = pgTable("anexos", {
   enviadoPor: text("enviado_por").notNull(),
   criadoEm: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Aparelhos que aceitaram receber avisos (Web Push). Um aparelho pertence a uma matrícula por vez. */
+export const assinaturasPush = pgTable(
+  "assinaturas_push",
+  {
+    endpoint: text("endpoint").primaryKey(),
+    mat: text("mat").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    agente: text("agente").notNull().default(""),
+    criadoEm: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("assinaturas_push_mat").on(t.mat)],
+);
