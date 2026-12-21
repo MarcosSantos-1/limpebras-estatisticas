@@ -4,9 +4,10 @@ import {
   type Feriado, type Perfil, type Usuario, DSEM_L, ROT_PERFIL, addDias, buscaCasa, casosConsecutivos, cmpUsuario, ehAdmin, ehIntocavel, competencias, cmpPessoa, colab, colabsLote, consultaGer, coordResp, diaSemana, fichaDe, fmtEm, fmtL, lotesEnc, lotesFiscal, nomeU, presencaPorLote, resumoDias, situacaoLote, statusDia,
 } from "@limpebras/domain";
 import { useMemo, useState } from "react";
-import { Ban, Copy, Eye, KeyRound, LockOpen, RotateCcw, Search, ShieldCheck, Unlock } from "lucide-react";
+import { Ban, Copy, Eye, KeyRound, ListChecks as IcLista, LockOpen, RotateCcw, Search, ShieldCheck, Unlock } from "lucide-react";
 import { Abas, Aviso, BuscaPessoa, Button, Cartao, Cod, Data, Escolha, Etiqueta, Filtros, Indicadores, Marca, Tabela, Texto, Titulo, abrirJanela, campoMotivo } from "@/components/ui";
 import { CartaoAvisos } from "@/components/avisos";
+import { type CodigoGerado, CodigosGerados } from "@/components/codigos";
 import { agir, atualizar, avisar, pedir } from "@/lib/loja";
 import { ir } from "@/lib/rota";
 import { ListaDias } from "./campo";
@@ -203,6 +204,8 @@ type Acessos = Record<string, { ativado: boolean; tentativas: number; temCodigo?
 export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?: Acessos }) {
   const [q, setQ] = useState("");
   const [sit, setSit] = useState("todos");
+  const [modo, setModo] = useState(false);
+  const [sel, setSel] = useState<string[]>([]);
   const situacao = (x: Usuario) => (!x.ativo ? "bloqueado" : acessos?.[x.mat]?.ativado ? "ativo" : "aguardando");
   const contar = (s: string) => st.usuarios.filter((x) => s === "todos" || situacao(x) === s).length;
   const novo = () =>
@@ -253,17 +256,43 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?:
         return r;
       },
     });
+  /** Quem pode entrar no lote: ainda sem senha, ativo e não administrador. */
+  const elegivel = (x: Usuario) => !ehAdmin(x) && situacao(x) === "aguardando";
+  const elegiveis = st.usuarios.filter(elegivel);
+  const marcar = (mat: string, v: boolean) => setSel((l) => (v ? [...new Set([...l, mat])] : l.filter((m) => m !== mat)));
+  const sair = () => (setModo(false), setSel([]));
+  async function gerarLote() {
+    try {
+      const { status, dados } = await pedir<{ codigos?: CodigoGerado[]; ignorados?: { mat: string; motivo: string }[] }>("usuarios", { op: "lote", mats: sel });
+      if (status !== 200 || !dados.codigos) return avisar(dados.erro ?? "Não foi possível gerar os códigos.", "bad");
+      await atualizar();
+      sair();
+      const itens = dados.codigos;
+      abrirJanela({ titulo: `${itens.length} código(s) de ativação`, corpo: <CodigosGerados itens={itens} /> });
+      if (dados.ignorados?.length) avisar(`${dados.ignorados.length} selecionado(s) foram ignorados (administrador, bloqueado ou já com senha).`, "alerta");
+    } catch {
+      avisar("Sem conexão. Esta ação precisa de internet.", "bad");
+    }
+  }
   const lista = st.usuarios.filter((x) => buscaCasa(x.mat, x.nome, q) && (sit === "todos" || situacao(x) === sit)).sort(cmpUsuario(ordem));
   return (
     <>
-      <Titulo sub="Acesso por matrícula e senha. O primeiro acesso usa um código entregue pelo RH. Administradores aparecem primeiro." acao={<Button onPress={novo}>Novo usuário</Button>}>Usuários e permissões</Titulo>
+      <Titulo sub="Acesso por matrícula e senha. O primeiro acesso usa um código entregue pelo RH. Administradores aparecem primeiro." acao={<div className="flex flex-wrap gap-2"><Button variant="secondary" icone={IcLista} onPress={() => (modo ? sair() : setModo(true))}>{modo ? "Cancelar seleção" : "Gerar vários códigos"}</Button><Button onPress={novo}>Novo usuário</Button></div>}>Usuários e permissões</Titulo>
       <Abas atual={sit} onChange={setSit} itens={[{ id: "todos", rotulo: `Todos (${contar("todos")})` }, { id: "aguardando", rotulo: `Aguardando 1º acesso (${contar("aguardando")})` }, { id: "ativo", rotulo: `Ativos (${contar("ativo")})` }, { id: "bloqueado", rotulo: `Bloqueados (${contar("bloqueado")})` }]} />
+      {modo && (
+        <div className="barra-selecao">
+          <b>{sel.length} selecionado(s)</b>
+          <Button size="sm" variant="secondary" semIcone onPress={() => setSel(elegiveis.map((x) => x.mat))}>Selecionar todos que aguardam ({elegiveis.length})</Button>
+          <Button size="sm" variant="ghost" semIcone isDisabled={!sel.length} onPress={() => setSel([])}>Limpar</Button>
+          <Button size="sm" icone={KeyRound} isDisabled={!sel.length} onPress={gerarLote}>Gerar códigos</Button>
+        </div>
+      )}
       <Filtros><Texto rotulo="Buscar" valor={q} onChange={setQ} /></Filtros>
       <Cartao>
         <Tabela
-          key={`${q}|${sit}`}
+          key={`${q}|${sit}|${modo}`}
           busca={false}
-          cab={["Matrícula", "Nome", "Perfil", "Lotes", "Situação", "Último acesso", ""]}
+          cab={[...(modo ? [""] : []), "Matrícula", "Nome", "Perfil", "Lotes", "Situação", "Último acesso", ""]}
           linhas={lista.map((x) => {
             const admin = ehAdmin(x);
             const fixo = ehIntocavel(x);
@@ -273,6 +302,7 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?:
             return {
               key: x.mat,
               cel: [
+                ...(modo ? [elegivel(x) ? <Marca key="m" rotulo={`Selecionar ${x.nome}`} marcado={sel.includes(x.mat)} onChange={(v) => marcar(x.mat, v)} /> : <span key="m" className="pequeno muted" title={ehAdmin(x) ? "Administrador" : "Já criou a senha ou está bloqueado"}>—</span>] : []),
                 x.mat,
                 x.nome,
                 admin ? <span key="p" className="inline-flex items-center gap-1.5"><ShieldCheck size={15} aria-hidden /> Administrador</span> : ROT_PERFIL[x.perfil],

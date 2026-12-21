@@ -8,7 +8,7 @@ import {
   gravarDocumentos, gravarRastros, notificacoes, novoCodigo, sessoes, sha256, type Executor,
 } from "@limpebras/db";
 import {
-  type Acao, type Estado, type Notificacao, type Perfil, type Usuario, APP_NOME, COM_EXT, COM_MIME, ROT_PERFIL, agoraSP, comExt, comPodeVer, comValidarArquivo, contexto, ehIntocavel, executar, feriadosSP, hojeSP,
+  type Acao, type Estado, type Notificacao, type Perfil, type Usuario, APP_NOME, COM_EXT, COM_MIME, ROT_PERFIL, agoraSP, comExt, comPodeVer, comValidarArquivo, contexto, ehAdmin, ehIntocavel, executar, feriadosSP, hojeSP,
 } from "@limpebras/domain";
 import { config } from "dotenv";
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
@@ -246,6 +246,7 @@ const corpoUsuario = z.discriminatedUnion("op", [
   z.object({ op: z.literal("novo"), mat: z.string().regex(/^\d{1,10}$/, "A matrícula deve ter só números."), nome: z.string().trim().min(5, "Informe o nome completo.").max(120), perfil: z.enum(PERFIS) }),
   z.object({ op: z.literal("codigo"), mat: z.string(), motivo: z.string().trim().max(300).optional() }),
   z.object({ op: z.literal("ver"), mat: z.string() }),
+  z.object({ op: z.literal("lote"), mats: z.array(z.string().max(12)).min(1).max(200) }),
   z.object({ op: z.literal("resetar"), mat: z.string(), motivo: z.string().trim().min(10, "Escreva o motivo com pelo menos 10 caracteres.") }),
   z.object({ op: z.literal("bloquear"), mat: z.string(), motivo: z.string().trim().min(10, "Escreva o motivo com pelo menos 10 caracteres.") }),
   z.object({ op: z.literal("liberar"), mat: z.string(), motivo: z.string().trim().min(10, "Escreva o motivo com pelo menos 10 caracteres.") }),
@@ -258,6 +259,23 @@ app.post("/usuarios", async (req, res) => {
     const eu = await quem(req, st, tx);
     if (eu?.perfil !== "RH") return { status: 403, corpo: { erro: "Somente o RH administra usuários." } };
     const d = b.data;
+    if (d.op === "lote") {
+      // Vários códigos de uma vez: só quem ainda não criou a senha e não é administrador. Quem já tem código guardado recebe o mesmo (nada é invalidado).
+      const codigos: { mat: string; nome: string; perfil: string; codigo: string }[] = [];
+      const ignorados: { mat: string; motivo: string }[] = [];
+      for (const mat of new Set(d.mats)) {
+        const x = st.usuarios.find((y) => y.mat === mat);
+        if (!x || !x.ativo) { ignorados.push({ mat, motivo: "inexistente ou bloqueado" }); continue; }
+        if (ehAdmin(x)) { ignorados.push({ mat, motivo: "administrador" }); continue; }
+        const [cred] = await tx.select().from(credenciais).where(eq(credenciais.mat, mat));
+        if (cred?.senha) { ignorados.push({ mat, motivo: "já criou a senha" }); continue; }
+        const guardado = cred?.codigoVisivel ? decifrar(cred.codigoVisivel, segredoCodigo) : null;
+        codigos.push({ mat, nome: x.nome, perfil: ROT_PERFIL[x.perfil], codigo: guardado ?? (await gerarCodigo(tx, mat)) });
+      }
+      if (!codigos.length) return { status: 422, corpo: { erro: "Nenhum dos selecionados pode receber código (só quem ainda não criou a senha, exceto administradores)." } };
+      await registrar(tx, eu.mat, "Gerou códigos de ativação em lote", "Usuários", "", `${codigos.length} usuário(s): ${codigos.map((c) => c.mat).join(", ")}`.slice(0, 500));
+      return { status: 200, corpo: { msg: `${codigos.length} código(s) pronto(s).`, codigos, ignorados } };
+    }
     const alvo = st.usuarios.find((x) => x.mat === d.mat);
     if (d.op === "novo") {
       if (alvo) return { status: 422, corpo: { erro: "Já existe usuário com esta matrícula." } };
