@@ -2,7 +2,7 @@
 
 import { APP_NOME, EMPRESA, ROT_PERFIL, comNaoLidos, fmtEm, navItens, permitidaView, subsVigentes, nomeU } from "@limpebras/domain";
 import {
-  ArrowLeftRight, BarChart3, Bell, BellRing, CalendarCheck, CalendarDays, ClipboardCheck, Cloud, CloudOff, CloudUpload, Eye, EyeOff, FileUp, History, House, KeyRound, ListChecks, LogIn, LogOut, Map as MapIcon, Megaphone, Menu, PartyPopper, Receipt, ScrollText, Settings, ShieldCheck, Smartphone, Tags, TreePalm, UserRound, UserRoundSearch, Users, UserCog, WifiOff, X, ChevronDown,
+  ArrowLeftRight, BarChart3, Bell, BellRing, CalendarCheck, CalendarDays, ClipboardCheck, Cloud, CloudOff, CloudUpload, Eye, EyeOff, FileUp, History, House, KeyRound, LayoutGrid, ListChecks, LogIn, LogOut, Map as MapIcon, Megaphone, Menu, PartyPopper, Receipt, ScrollText, Settings, ShieldCheck, Smartphone, Tags, TreePalm, UserRound, UserRoundSearch, Users, UserCog, WifiOff, X, ChevronDown,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Aviso, Button, Folha, Janela, Suspenso, TelaEsqueleto, Toasts, abrirJanela } from "@/components/ui";
@@ -29,7 +29,7 @@ const TELAS: Record<string, React.ComponentType<Tela>> = {
   com: Recebidos, "com-novo": NovoComunicado, "com-ver": VerComunicado, "com-env": Enviados, "com-acomp": Leitura, notif: Notificacoes,
 };
 const ICONES: Record<string, React.ComponentType<{ className?: string; size?: number }>> = {
-  painel: House, preencher: ClipboardCheck, grade: CalendarDays, mes: CalendarDays, equipe: Users, historico: History, aprovar: CalendarCheck, reemb: Receipt, analise: BarChart3,
+  painel: LayoutGrid, preencher: ClipboardCheck, grade: CalendarDays, mes: CalendarDays, equipe: Users, historico: History, aprovar: CalendarCheck, reemb: Receipt, analise: BarChart3,
   acomp: UserRoundSearch, colab: Users, lotes: MapIcon, usuarios: UserCog, ferias: TreePalm, feriados: PartyPopper, subs: ArrowLeftRight, ocorr: Tags, import: FileUp,
   relat: ScrollText, audit: ShieldCheck, config: Settings, com: Megaphone,
 };

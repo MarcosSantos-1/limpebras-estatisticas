@@ -11,6 +11,7 @@ import {
   MailCheck, MapPin, Megaphone, MessageSquare, Pencil, PartyPopper, Paperclip, Phone, Plus, Receipt, RefreshCw, Save, Search, Send, ShieldAlert, Smartphone, Sparkles, Trash2, TreePalm, Undo2, Unlock, UserCog, Users, X, XCircle, Inbox,
 } from "lucide-react";
 import { Children, isValidElement, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 export type Opcao = { id: string; rotulo: string };
 
@@ -121,6 +122,83 @@ const Campo = ({ rotulo, id, children, className = "" }: { rotulo?: string; id: 
     {children}
   </div>
 );
+
+/** Tela de celular? (mesmo corte do CSS) */
+export const useCelular = () =>
+  useSyncExternalStore(
+    (f) => {
+      const m = matchMedia("(max-width: 899px)");
+      m.addEventListener("change", f);
+      return () => m.removeEventListener("change", f);
+    },
+    () => matchMedia("(max-width: 899px)").matches,
+    () => false,
+  );
+
+export type OpcaoFolha = Opcao & { nome?: string };
+/**
+ * No computador, o seletor comum. No celular, um botão que abre uma folha de baixo para cima (estilo iPhone):
+ * nome da pessoa em destaque, opções grandes lado a lado e "Cancelar" separado, sem rolagem interna.
+ */
+export function EscolhaFolha({ titulo, subtitulo, rotulo, valor, opcoes, onChange, vazio = "Escolher situação", chip, desativado }: {
+  titulo: string; subtitulo?: string; rotulo?: string; valor: string; opcoes: OpcaoFolha[]; onChange: (v: string) => void; vazio?: string; chip?: (id: string) => ReactNode; desativado?: boolean;
+}) {
+  const celular = useCelular();
+  const [aberta, setAberta] = useState(false);
+  useEffect(() => {
+    if (!aberta) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setAberta(false);
+    addEventListener("keydown", esc);
+    document.body.style.overflow = "hidden";
+    return () => {
+      removeEventListener("keydown", esc);
+      document.body.style.overflow = "";
+    };
+  }, [aberta]);
+  if (!celular) return <Escolha rotulo={rotulo} valor={valor} opcoes={opcoes} vazio={vazio === "Escolher situação" ? "— escolha —" : vazio} onChange={onChange} desativado={desativado} />;
+  const atual = opcoes.find((o) => o.id === valor);
+  return (
+    <div className="campo">
+      {rotulo && <span>{rotulo}</span>}
+      <button type="button" className={`gatilho-folha ${atual ? "" : "vazio"}`} disabled={desativado} onClick={() => setAberta(true)} aria-haspopup="dialog">
+        {atual ? (
+          <>
+            {chip?.(atual.id)}
+            <span className="gf-nome">{atual.nome ?? atual.rotulo}</span>
+          </>
+        ) : (
+          <span className="gf-nome">{vazio}</span>
+        )}
+        <ChevronDown size={18} aria-hidden />
+      </button>
+      {aberta &&
+        createPortal(
+          <div className="folha-ios-fundo" onClick={() => setAberta(false)}>
+            <div className="folha-ios" role="dialog" aria-modal="true" aria-label={titulo} onClick={(e) => e.stopPropagation()}>
+              <div className="fi-painel">
+                <span className="fi-alca" aria-hidden />
+                <div className="fi-cab">
+                  <b>{titulo}</b>
+                  {subtitulo && <span>{subtitulo}</span>}
+                </div>
+                <div className="fi-grade">
+                  {opcoes.map((o) => (
+                    <button key={o.id} type="button" className={`fi-op ${o.id === valor ? "sel" : ""}`} aria-pressed={o.id === valor} onClick={() => (onChange(o.id), setAberta(false))}>
+                      {chip?.(o.id)}
+                      <span>{o.nome ?? o.rotulo}</span>
+                      {o.id === valor && <Check size={18} className="fi-ck" aria-hidden />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <button type="button" className="fi-cancelar" onClick={() => setAberta(false)}>Cancelar</button>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
 
 export function Escolha({ rotulo, valor, opcoes, onChange, vazio, className = "", desativado }: { rotulo?: string; valor: string; opcoes: Opcao[]; onChange: (v: string) => void; vazio?: string; className?: string; desativado?: boolean }) {
   // O HeroUI não aceita id vazio: "~" representa a opção vazia ("Todos").

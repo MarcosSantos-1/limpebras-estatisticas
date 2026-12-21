@@ -5,7 +5,7 @@ import {
 } from "@limpebras/domain";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays as IcCal, CheckCircle2, PartyPopper as IcFesta, Search, Sun } from "lucide-react";
-import { Aviso, Button, Cartao, Cod, Data, Escolha, Etiqueta, Filtros, Hora, Indicadores, Marca, Tabela, Texto, Titulo, abrirJanela, campoMotivo } from "@/components/ui";
+import { Aviso, Button, Cartao, Cod, Data, Escolha, EscolhaFolha, Etiqueta, Filtros, Hora, Indicadores, Marca, Tabela, Texto, Titulo, abrirJanela, campoMotivo } from "@/components/ui";
 import { agir, avisar } from "@/lib/loja";
 import { ir } from "@/lib/rota";
 import { BlocoAlerta, CartaoAlertas, HistoricoDia, SemAcesso, SemLote, SeletorLote, Status, type Tela, TiraDias, compAtual, loteDaRota, mudar, opcoesComp, opcoesLote, opcoesUsuarios, orientadorDe, resumoAlertas } from "./comum";
@@ -191,7 +191,7 @@ function FormDia({ st, u, hoje, rota, ordem, L, d, lotes }: Tela & { L: Lote; d:
 
       {pode && (
         <div className="barra-massa">
-          <Escolha rotulo="Aplicar situação para todos" valor={massaCod} onChange={setMassaCod} opcoes={st.codigos.filter((c) => c.ativo && c.cod !== "FE").map((c) => ({ id: c.cod, rotulo: `${c.cod} · ${c.nome}` }))} />
+          <EscolhaFolha titulo="Aplicar a todos" subtitulo="Escolha a situação para toda a equipe" rotulo="Aplicar situação para todos" valor={massaCod} onChange={setMassaCod} chip={(id) => <Cod st={st} cod={id} />} opcoes={st.codigos.filter((c) => c.ativo && c.cod !== "FE").map((c) => ({ id: c.cod, nome: c.nome, rotulo: `${c.cod} · ${c.nome}` }))} />
           <Button onPress={massa}>Aplicar a todos</Button>
           <p className="pequeno muted basis-full">Depois de aplicar, altere quem for exceção. Nada é enviado automaticamente.</p>
         </div>
@@ -223,7 +223,7 @@ function FormDia({ st, u, hoje, rota, ordem, L, d, lotes }: Tela & { L: Lote; d:
                 </div>
                 <div>
                   {pode && !f ? (
-                    <Escolha valor={it.c} vazio="— escolha —" onChange={(v) => por(c.mat, { c: v, h: "", j: "" })} opcoes={st.codigos.filter((x) => x.ativo && x.cod !== "FE").map((x) => ({ id: x.cod, rotulo: `${x.cod} · ${x.nome}` }))} />
+                    <EscolhaFolha titulo={c.nome} subtitulo={`${c.mat} · ${c.cargo}`} valor={it.c} onChange={(v) => por(c.mat, { c: v, h: "", j: "" })} chip={(id) => <Cod st={st} cod={id} />} opcoes={st.codigos.filter((x) => x.ativo && x.cod !== "FE").map((x) => ({ id: x.cod, nome: x.nome, rotulo: `${x.cod} · ${x.nome}` }))} />
                   ) : (
                     <p className="flex items-center gap-2"><Cod st={st} cod={f ? "FE" : it.c} /> {f ? "Férias" : cd?.nome}</p>
                   )}
@@ -252,7 +252,7 @@ function FormDia({ st, u, hoje, rota, ordem, L, d, lotes }: Tela & { L: Lote; d:
           <span className="num pequeno"><b>{feitos}</b> de {cols.length}</span>
           <div className="acoes">
             <Button variant="secondary" onPress={() => { sujo.current = true; void salvar(false); }}>Salvar</Button>
-            <Button onPress={enviar}>{L.enc ? "Enviar ao encarregado" : "Enviar"}</Button>
+            <Button onPress={enviar}>Enviar</Button>
           </div>
         </div>
       ) : (
