@@ -650,7 +650,7 @@ export function Toasts({ itens, aoFechar }: { itens: AvisoTela[]; aoFechar: (n: 
       {itens.map((a) => {
         const Ic = ICONE_TOAST[a.tom];
         return (
-          <div key={a.n} role={a.tom === "bad" ? "alert" : "status"} className={`toast ${a.tom}`} onClick={() => aoFechar(a.n)}>
+          <div key={a.n} role={a.tom === "bad" ? "alert" : "status"} className={`aviso-flut ${a.tom}`} onClick={() => aoFechar(a.n)}>
             <span className="t-ic"><Ic size={19} aria-hidden /></span>
             <span className="t-tx">
               {a.titulo && <small>{a.titulo}</small>}

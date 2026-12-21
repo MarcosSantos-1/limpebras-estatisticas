@@ -175,13 +175,21 @@ function enviar(c: Contexto, a: { lote: string; data: string; itens: Itens }): R
   if (bloqueio) return erro(bloqueio);
   e.enviadoPor = c.u.mat;
   e.aprovEnc = null;
-  mudarStatus(c, e, "ENVIADA", L.enc ? "Enviou ao encarregado" : "Enviou ao Coordenador responsável (lote sem encarregado)");
   const key = chaveDia(L.id, a.data);
-  c.notificar(encarregadosDe(c.st, L, c.hoje), `${c.u.nome} enviou a estatística do Lote ${L.id} de ${fmt(a.data)} para sua aprovação.`, key);
+  // Quem preenche já é o encarregado (ou o Coordenador responsável) do lote: não há outra pessoa para aprovar, então vai direto ao RH.
+  const proprio = encarregadosDe(c.st, L, c.hoje).includes(c.u.mat);
+  if (proprio) {
+    e.aprovEnc = c.u.mat;
+    mudarStatus(c, e, "AGUARDANDO_RH", "Enviou ao RH (quem preencheu é o próprio encarregado do lote)");
+    c.notificar(rhs(c.st), `${c.u.nome} enviou o Lote ${L.id} de ${fmt(a.data)} (preenchido pelo próprio encarregado). Aguardando conferência final do RH.`, key);
+  } else {
+    mudarStatus(c, e, "ENVIADA", L.enc ? "Enviou ao encarregado" : "Enviou ao Coordenador responsável (lote sem encarregado)");
+    c.notificar(encarregadosDe(c.st, L, c.hoje), `${c.u.nome} enviou a estatística do Lote ${L.id} de ${fmt(a.data)} para sua aprovação.`, key);
+  }
   const outros = Object.values(e.itens).filter((i) => i.c === "OU").length;
   if (outros) c.notificar(rhs(c.st), `Lote ${L.id} de ${fmt(a.data)}: ${outros} lançamento(s) como “Outros” para acompanhamento.`, key);
   verificarAvisos(c, L.id, a.data);
-  return ok(L.enc ? "Enviada ao encarregado." : "Enviada ao Coordenador responsável.");
+  return ok(proprio ? "Enviada ao RH." : L.enc ? "Enviada ao encarregado." : "Enviada ao Coordenador responsável.");
 }
 
 function aprovar(c: Contexto, keys: string[]): Resultado {

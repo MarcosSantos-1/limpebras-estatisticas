@@ -394,14 +394,14 @@ table.grade { border-collapse: collapse; font-size: 0.78rem; }
 /* avisos flutuantes (toasts) */
 .toasts { position: fixed; z-index: 70; left: 0; right: 0; bottom: calc(14px + var(--barra-app)); display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 0 14px; pointer-events: none; }
 @media (min-width: 900px) { .toasts { left: auto; right: 20px; align-items: flex-end; bottom: 20px; } }
-.toast { --c: #059669; pointer-events: auto; position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; width: min(100%, 420px); background: color-mix(in srgb, var(--c) 10%, var(--surface)); color: var(--fg); border: 1px solid color-mix(in srgb, var(--c) 50%, var(--line)); padding: 12px 14px; border-radius: 16px; font-weight: 600; font-size: 0.9rem; box-shadow: 0 18px 40px -14px rgba(0, 0, 0, 0.5); backdrop-filter: blur(10px); animation: entra 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both; cursor: pointer; }
-.toast .t-ic { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; color: #fff; background: var(--c); flex: none; box-shadow: 0 6px 14px -6px var(--c); }
-.toast .t-tx { flex: 1; min-width: 0; }
-.toast .t-tx small { display: block; font-weight: 500; color: var(--muted); font-size: 0.76rem; }
-.toast .t-bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--c); animation: some linear forwards; }
-.toast.bad { --c: #e11d48; }
-.toast.info { --c: #1d5fe0; }
-.toast.alerta { --c: #d97706; }
+.aviso-flut { --c: #059669; pointer-events: auto; position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; width: min(100%, 420px); background: color-mix(in srgb, var(--c) 10%, var(--surface)); color: var(--fg); border: 1px solid color-mix(in srgb, var(--c) 50%, var(--line)); padding: 12px 14px; border-radius: 16px; font-weight: 600; font-size: 0.9rem; box-shadow: 0 18px 40px -14px rgba(0, 0, 0, 0.5); backdrop-filter: blur(10px); animation: entra 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both; cursor: pointer; }
+.aviso-flut .t-ic { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; color: #fff; background: var(--c); flex: none; box-shadow: 0 6px 14px -6px var(--c); }
+.aviso-flut .t-tx { flex: 1; min-width: 0; }
+.aviso-flut .t-tx small { display: block; font-weight: 500; color: var(--muted); font-size: 0.76rem; }
+.aviso-flut .t-bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--c); animation: some linear forwards; }
+.aviso-flut.bad { --c: #e11d48; }
+.aviso-flut.info { --c: #1d5fe0; }
+.aviso-flut.alerta { --c: #d97706; }
 
 /* convite para instalar o app */
 .pop-instalar { position: fixed; z-index: 65; left: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top, 0px)); max-width: 460px; margin: 0 auto; border-radius: 22px; padding: 14px; color: #fff; background: #0a2a6e; box-shadow: 0 24px 50px -14px rgba(6, 26, 72, 0.8); animation: desce 0.55s cubic-bezier(0.2, 0.9, 0.25, 1.15) both; overflow: hidden; }
@@ -625,3 +625,8 @@ table.grade { font-size: 0.78rem; border-collapse: separate; border-spacing: 0; 
 .fi-ck { position: absolute; top: 10px; right: 10px; color: var(--azul); }
 .fi-cancelar { min-height: 58px; border: 0; border-radius: 20px; background: var(--surface); color: var(--azul); font-size: 1.1rem; font-weight: 750; cursor: pointer; }
 .fi-cancelar:active { background: var(--azul-claro); }
+
+/* início no computador: indicadores sem tom de fundo, só o ícone colorido */
+@media (min-width: 900px) {
+  .kpi { background: var(--surface); border-color: var(--line); }
+}

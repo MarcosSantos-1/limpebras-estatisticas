@@ -120,11 +120,12 @@ function FormDia({ st, u, hoje, rota, ordem, L, d, lotes }: Tela & { L: Lote; d:
     setErros(pend);
     const n = Object.keys(pend).length;
     if (n) return avisar(`Faltam ${n} item(ns) antes de enviar.`, "bad");
+    const aoRH = encarregadosDe(st, L, hoje).includes(u.mat);
     const bloqueio = bloqueioEnvio(st, L);
     if (bloqueio) return abrirJanela({ titulo: "Envio bloqueado", corpo: <Aviso tom="bad">{bloqueio}</Aviso> });
     abrirJanela({
-      titulo: L.enc ? "Enviar ao encarregado?" : "Enviar ao Coordenador responsável?",
-      corpo: <p>A estatística do Lote {L.id} de {fmtL(d)} ({cols.length} colaboradores) vai para {encarregadosDe(st, L, hoje).map((m) => nomeU(st, m)).join(" / ")}. Depois do envio ela fica bloqueada para alteração.</p>,
+      titulo: aoRH ? "Enviar ao RH?" : L.enc ? "Enviar ao encarregado?" : "Enviar ao Coordenador responsável?",
+      corpo: <p>A estatística do Lote {L.id} de {fmtL(d)} ({cols.length} colaboradores) vai para {aoRH ? "o RH, porque você é o encarregado deste lote" : encarregadosDe(st, L, hoje).map((m) => nomeU(st, m)).join(" / ")}. Depois do envio ela fica bloqueada para alteração.</p>,
       ok: "Enviar",
       aoConfirmar: () => {
         sujo.current = false;

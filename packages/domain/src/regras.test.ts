@@ -101,3 +101,13 @@ test("comunicado avisa os destinatários e o lembrete só vai a quem não leu", 
   assert.deepEqual(st.notif.map((n) => n.para), ["2"]);
   assert.ok(fazer("1", { tipo: "comunicado.lembrar", id }).erro);
 });
+
+test("encarregado que preenche o próprio lote envia direto ao RH, sem autoaprovação", () => {
+  const { st, fazer } = cenario();
+  st.lotes[0]!.fiscal = "2"; // o encarregado também é o orientador do lote
+  assert.equal(fazer("2", { tipo: "estatistica.enviar", ...dia }).msg, "Enviada ao RH.");
+  assert.equal(st.est[chave]!.status, "AGUARDANDO_RH");
+  assert.ok(st.notif.some((n) => n.para === "4"));
+  assert.equal(fazer("4", { tipo: "estatistica.finalizar", keys: [chave] }).erro, undefined);
+  assert.equal(st.est[chave]!.status, "FINALIZADA");
+});
