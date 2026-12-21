@@ -595,3 +595,7 @@ table.grade { font-size: 0.78rem; border-collapse: separate; border-spacing: 0; 
   .login-form { max-width: none; }
 }
 .login-tema .seg-tema { width: auto; }
+
+/* ações da lista de usuários */
+.acoes-usuario { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+@media (max-width: 899px) { .acoes-usuario { justify-content: flex-start; } }

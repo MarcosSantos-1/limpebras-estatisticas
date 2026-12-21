@@ -43,7 +43,7 @@ try {
   const linhas = ["Matrícula;Nome;Perfil;Código de ativação"];
   for (const u of TESTE) {
     const codigo = novoCodigo();
-    const v = { mat: u.mat, senha: null, codigo: sha256(codigo), tentativas: 0, bloqueadoAte: null };
+    const v = { mat: u.mat, senha: null, codigo: sha256(codigo), codigoVisivel: null, tentativas: 0, bloqueadoAte: null };
     await db.insert(credenciais).values(v).onConflictDoUpdate({ target: credenciais.mat, set: v });
     linhas.push(`${u.mat};${u.nome};${ROT_PERFIL[u.perfil]};${codigo}`);
   }

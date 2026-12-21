@@ -1,0 +1,1 @@
+ALTER TABLE "credenciais" ADD COLUMN "codigo_visivel" text;

@@ -4,7 +4,7 @@ import { ACOES_OFFLINE, type Acao, type Estado, type Usuario, agoraSP, executar,
 import Dexie, { type EntityTable } from "dexie";
 import { useSyncExternalStore } from "react";
 
-type Acessos = Record<string, { ativado: boolean; tentativas: number }>;
+type Acessos = Record<string, { ativado: boolean; tentativas: number; temCodigo?: boolean }>;
 type Foto = { eu: string; estado: Estado; acessos?: Acessos };
 export type Envio = { seq?: number; id: string; mat: string; acao: Acao; erro?: string };
 

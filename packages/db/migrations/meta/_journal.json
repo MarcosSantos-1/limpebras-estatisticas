@@ -15,6 +15,13 @@
       "when": 1797867973412,
       "tag": "0001_neat_white_queen",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797870655367,
+      "tag": "0002_oval_shape",
+      "breakpoints": true
     }
   ]
 }

@@ -4,7 +4,7 @@ import {
   type Feriado, type Perfil, type Usuario, DSEM_L, ROT_PERFIL, addDias, buscaCasa, casosConsecutivos, cmpUsuario, ehAdmin, competencias, cmpPessoa, colab, colabsLote, consultaGer, coordResp, diaSemana, fichaDe, fmtEm, fmtL, lotesEnc, lotesFiscal, nomeU, presencaPorLote, resumoDias, situacaoLote, statusDia,
 } from "@limpebras/domain";
 import { useMemo, useState } from "react";
-import { Search, ShieldCheck } from "lucide-react";
+import { Ban, Copy, Eye, KeyRound, LockOpen, RotateCcw, Search, ShieldCheck, Unlock } from "lucide-react";
 import { Abas, Aviso, BuscaPessoa, Button, Cartao, Cod, Data, Escolha, Etiqueta, Filtros, Indicadores, Marca, Tabela, Texto, Titulo, abrirJanela, campoMotivo } from "@/components/ui";
 import { CartaoAvisos } from "@/components/avisos";
 import { agir, atualizar, avisar, pedir } from "@/lib/loja";
@@ -171,15 +171,15 @@ export function Lotes(t: Tela) {
   );
 }
 
-export function mostrarCodigo(nome: string, mat: string, codigo: string) {
+export function mostrarCodigo(nome: string, mat: string, codigo: string, outro?: () => void) {
   abrirJanela({
     titulo: "Código de ativação",
     corpo: (
       <>
         <p><b>{nome}</b> (matrícula {mat})</p>
         <p className="text-2xl font-semibold tracking-widest tabular-nums">{codigo}</p>
-        <div><Button size="sm" variant="secondary" semIcone onPress={() => void navigator.clipboard?.writeText(codigo).then(() => avisar("Código copiado.", "ok"))}>Copiar código</Button></div>
-        <p className="text-muted">Entregue pessoalmente. O código aparece só agora e não fica na auditoria. Se perder, é só gerar outro (o anterior deixa de valer).</p>
+        <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" icone={Copy} onPress={() => void navigator.clipboard?.writeText(codigo).then(() => avisar("Código copiado.", "ok"))}>Copiar código</Button>{outro && <Button size="sm" variant="ghost" semIcone onPress={outro}>Gerar outro</Button>}</div>
+        <p className="text-muted">Entregue pessoalmente. Fica disponível em “Ver código” até a pessoa criar a senha e não aparece na auditoria.</p>
       </>
     ),
   });
@@ -198,7 +198,7 @@ async function acaoUsuario(corpo: Record<string, string>) {
   }
 }
 
-type Acessos = Record<string, { ativado: boolean; tentativas: number }>;
+type Acessos = Record<string, { ativado: boolean; tentativas: number; temCodigo?: boolean }>;
 
 export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?: Acessos }) {
   const [q, setQ] = useState("");
@@ -233,6 +233,26 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?:
         return r;
       },
     });
+  /** Primeiro código: gera direto, sem pedir motivo. */
+  const gerarCodigo = async (x: Usuario) => {
+    const r = await acaoUsuario({ op: "codigo", mat: x.mat });
+    if (r.codigo) mostrarCodigo(x.nome, x.mat, r.codigo, () => outroCodigo(x));
+  };
+  const verCodigo = async (x: Usuario) => {
+    const r = await acaoUsuario({ op: "ver", mat: x.mat });
+    if (r.codigo) mostrarCodigo(x.nome, x.mat, r.codigo, () => outroCodigo(x));
+  };
+  const outroCodigo = (x: Usuario) =>
+    abrirJanela({
+      titulo: `Gerar outro código para ${x.nome}?`,
+      corpo: <p>O código atual deixa de valer. Use só se ele foi perdido ou exposto.</p>,
+      ok: "Gerar outro código",
+      aoConfirmar: async () => {
+        const r = await acaoUsuario({ op: "codigo", mat: x.mat });
+        if (r.codigo) mostrarCodigo(x.nome, x.mat, r.codigo, () => outroCodigo(x));
+        return r;
+      },
+    });
   const lista = st.usuarios.filter((x) => buscaCasa(x.mat, x.nome, q) && (sit === "todos" || situacao(x) === sit)).sort(cmpUsuario(ordem));
   return (
     <>
@@ -258,19 +278,17 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?:
                 <div key="l" className="max-w-48 text-xs">{lotes}</div>,
                 s === "bloqueado" ? <Etiqueta key="s" tom="bad">Bloqueado</Etiqueta> : s === "ativo" ? <Etiqueta key="s" tom="ok">Ativo</Etiqueta> : <Etiqueta key="s" tom="alerta">Aguardando 1º acesso</Etiqueta>,
                 x.ultimo ? fmtEm(x.ultimo) : "—",
-                <div key="b" className="flex flex-wrap gap-1">
-                  {(a?.tentativas ?? 0) >= st.config.tentativas1 && <Button size="sm" onPress={() => comMotivo(`Liberar tentativas de ${x.nome}`, "liberar", x.mat, x.nome)}>Liberar</Button>}
+                <div key="b" className="acoes-usuario">
+                  {(a?.tentativas ?? 0) >= st.config.tentativas1 && <Button size="sm" icone={Unlock} onPress={() => comMotivo(`Liberar tentativas de ${x.nome}`, "liberar", x.mat, x.nome)}>Liberar tentativas</Button>}
+                  {s === "aguardando" && (a?.temCodigo ? <Button size="sm" variant="secondary" icone={Eye} onPress={() => verCodigo(x)}>Ver código</Button> : <Button size="sm" icone={KeyRound} onPress={() => gerarCodigo(x)}>Gerar código</Button>)}
                   {admin ? (
-                    s === "aguardando" ? (
-                      <Button size="sm" variant="tertiary" onPress={() => comMotivo(`Gerar novo código para ${x.nome}`, "codigo", x.mat, x.nome, "O código anterior deixa de valer. A pessoa usa “Primeiro acesso” com o novo código.")}>Gerar novo código</Button>
-                    ) : (
-                      <span className="pequeno muted" title="Administradores ativos não são bloqueados nem têm a senha resetada pela tela.">Protegido</span>
-                    )
+                    s !== "aguardando" && <span className="pequeno muted" title="Administradores ativos não são bloqueados nem têm a senha resetada pela tela.">Protegido</span>
                   ) : (
                     <>
-                      {s === "aguardando" && <Button size="sm" variant="tertiary" onPress={() => comMotivo(`Gerar novo código para ${x.nome}`, "codigo", x.mat, x.nome, "O código anterior deixa de valer. A pessoa usa “Primeiro acesso” com o novo código.")}>Gerar novo código</Button>}
-                      {s === "ativo" && <Button size="sm" variant="tertiary" onPress={() => comMotivo(`Resetar a senha de ${x.nome}`, "resetar", x.mat, x.nome, "A senha atual deixa de valer e a pessoa volta para “Aguardando 1º acesso”. Ela recebe um novo código para criar outra senha.")}>Resetar senha</Button>}
-                      {x.mat !== eu.mat && <Button size="sm" variant="ghost" onPress={() => comMotivo(`${x.ativo ? "Bloquear" : "Desbloquear"} ${x.nome}`, "bloquear", x.mat, x.nome, undefined, x.ativo)}>{x.ativo ? "Bloquear" : "Desbloquear"}</Button>}
+                      {s === "ativo" && <Button size="sm" variant="secondary" icone={RotateCcw} onPress={() => comMotivo(`Resetar a senha de ${x.nome}`, "resetar", x.mat, x.nome, "A senha atual deixa de valer e a pessoa volta para “Aguardando 1º acesso”. Ela recebe um novo código para criar outra senha.")}>Resetar senha</Button>}
+                      {x.mat !== eu.mat && (x.ativo
+                        ? <Button size="sm" variant="danger-soft" icone={Ban} onPress={() => comMotivo(`Bloquear ${x.nome}`, "bloquear", x.mat, x.nome, "A pessoa perde o acesso na hora e é desconectada.", true)}>Bloquear</Button>
+                        : <Button size="sm" variant="secondary" icone={LockOpen} onPress={() => comMotivo(`Desbloquear ${x.nome}`, "bloquear", x.mat, x.nome)}>Desbloquear</Button>)}
                     </>
                   )}
                 </div>,

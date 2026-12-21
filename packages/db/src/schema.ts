@@ -47,6 +47,8 @@ export const credenciais = pgTable("credenciais", {
   mat: text("mat").primaryKey(),
   senha: text("senha"),
   codigo: text("codigo"),
+  /** Código de ativação cifrado, só até a pessoa criar a senha: permite ao RH rever o código sem gerar outro. */
+  codigoVisivel: text("codigo_visivel"),
   tentativas: integer("tentativas").notNull().default(0),
   bloqueadoAte: timestamp("bloqueado_ate", { withTimezone: true }),
 });

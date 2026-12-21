@@ -4,7 +4,7 @@ import compress from "@fastify/compress";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import {
-  anexos, acoesAplicadas, assinaturasPush, auditoria, carregarEstado, conferirHash, credenciais, criarBanco, documentos, gerarHash, gravarDiferencas,
+  anexos, acoesAplicadas, assinaturasPush, auditoria, carregarEstado, cifrar, conferirHash, credenciais, decifrar, criarBanco, documentos, gerarHash, gravarDiferencas,
   gravarDocumentos, gravarRastros, notificacoes, novoCodigo, sessoes, sha256, type Executor,
 } from "@limpebras/db";
 import {
@@ -28,6 +28,7 @@ const env = z
     NODE_ENV: z.string().optional(),
     VAPID_PUBLIC_KEY: z.string().optional(),
     VAPID_PRIVATE_KEY: z.string().optional(),
+    CODIGO_SECRET: z.string().optional(),
     VAPID_SUBJECT: z.string().default("mailto:rh@limpebrassp.com.br"),
   })
   .parse(process.env);
@@ -44,6 +45,7 @@ const limiteLogin = { config: { rateLimit: { max: 20, timeWindow: "1 minute", ke
 
 // web-push é CommonJS: conforme o carregador, a API vem em `default` ou direto no módulo.
 const webpush = ((webpushModulo as { default?: typeof webpushModulo }).default ?? webpushModulo) as typeof webpushModulo;
+const segredoCodigo = env.CODIGO_SECRET ?? env.VAPID_PRIVATE_KEY ?? env.DATABASE_URL;
 const pushLigado = !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
 if (pushLigado) webpush.setVapidDetails(env.VAPID_SUBJECT, env.VAPID_PUBLIC_KEY!, env.VAPID_PRIVATE_KEY!);
 
@@ -128,7 +130,7 @@ app.post("/primeiro", limiteLogin, async (req, res) => {
     return recusar(res, 401, "Matrícula ou código de ativação inválidos. Confira com o RH.");
   }
   if (senha.length < 8 || !/[A-Za-z]/.test(senha) || !/\d/.test(senha)) return recusar(res, 400, "A senha precisa de 8 caracteres ou mais, com letras e números.");
-  await db.update(credenciais).set({ senha: await gerarHash(senha), codigo: null, tentativas: 0, bloqueadoAte: null }).where(eq(credenciais.mat, mat));
+  await db.update(credenciais).set({ senha: await gerarHash(senha), codigo: null, codigoVisivel: null, tentativas: 0, bloqueadoAte: null }).where(eq(credenciais.mat, mat));
   await registrar(db, mat, "Ativou o acesso e criou senha", `Usuário ${mat}`);
   await abrirSessao(res, u);
   return { ok: true };
@@ -155,13 +157,13 @@ app.get("/estado", async (req, res) => {
     .select({ id: notificacoes.id, para: notificacoes.para, em: notificacoes.em, txt: notificacoes.txt, key: notificacoes.key, lida: notificacoes.lida })
     .from(notificacoes).where(eq(notificacoes.para, u.mat)).orderBy(desc(notificacoes.criadoEm)).limit(100);
   visao.notif.reverse();
-  let acessos: Record<string, { ativado: boolean; tentativas: number }> | undefined;
+  let acessos: Record<string, { ativado: boolean; tentativas: number; temCodigo: boolean }> | undefined;
   if (u.perfil === "RH") {
     const a = await db
       .select({ id: auditoria.id, em: auditoria.em, por: auditoria.por, acao: auditoria.acao, ent: auditoria.ent, antes: auditoria.antes, depois: auditoria.depois, just: auditoria.just })
       .from(auditoria).orderBy(desc(auditoria.criadoEm)).limit(500);
     visao.audit = a.reverse();
-    acessos = Object.fromEntries((await db.select().from(credenciais)).map((c) => [c.mat, { ativado: !!c.senha, tentativas: c.tentativas }]));
+    acessos = Object.fromEntries((await db.select().from(credenciais)).map((c) => [c.mat, { ativado: !!c.senha, tentativas: c.tentativas, temCodigo: !!c.codigoVisivel }]));
   }
   res.header("cache-control", "no-store");
   return { eu: u.mat, estado: visao, acessos };
@@ -234,7 +236,7 @@ app.post("/acao", { bodyLimit: 4 * 1024 * 1024 }, async (req, res) => {
 /* ---------- usuários e acessos (só RH) ---------- */
 async function gerarCodigo(exec: Executor, mat: string) {
   const codigo = novoCodigo();
-  const v = { mat, senha: null, codigo: sha256(codigo), tentativas: 0, bloqueadoAte: null };
+  const v = { mat, senha: null, codigo: sha256(codigo), codigoVisivel: cifrar(codigo, segredoCodigo), tentativas: 0, bloqueadoAte: null };
   await exec.insert(credenciais).values(v).onConflictDoUpdate({ target: credenciais.mat, set: v });
   await exec.delete(sessoes).where(eq(sessoes.mat, mat));
   return codigo;
@@ -242,7 +244,8 @@ async function gerarCodigo(exec: Executor, mat: string) {
 const PERFIS = ["FISCAL", "ENCARREGADO", "SUPERVISOR", "GERENCIA", "RH"] as const;
 const corpoUsuario = z.discriminatedUnion("op", [
   z.object({ op: z.literal("novo"), mat: z.string().regex(/^\d{1,10}$/, "A matrícula deve ter só números."), nome: z.string().trim().min(5, "Informe o nome completo.").max(120), perfil: z.enum(PERFIS) }),
-  z.object({ op: z.literal("codigo"), mat: z.string(), motivo: z.string().trim().min(10, "Escreva o motivo com pelo menos 10 caracteres.") }),
+  z.object({ op: z.literal("codigo"), mat: z.string(), motivo: z.string().trim().max(300).optional() }),
+  z.object({ op: z.literal("ver"), mat: z.string() }),
   z.object({ op: z.literal("resetar"), mat: z.string(), motivo: z.string().trim().min(10, "Escreva o motivo com pelo menos 10 caracteres.") }),
   z.object({ op: z.literal("bloquear"), mat: z.string(), motivo: z.string().trim().min(10, "Escreva o motivo com pelo menos 10 caracteres.") }),
   z.object({ op: z.literal("liberar"), mat: z.string(), motivo: z.string().trim().min(10, "Escreva o motivo com pelo menos 10 caracteres.") }),
@@ -266,13 +269,20 @@ app.post("/usuarios", async (req, res) => {
     // Administrador não é bloqueado nem tem a senha resetada; o código só vale para quem ainda não ativou (a checagem abaixo).
     const protegido = ehAdmin(alvo) && ["resetar", "bloquear"].includes(d.op);
     if (protegido) return { status: 403, corpo: { erro: "Administradores não podem ser bloqueados nem ter a senha resetada pela tela. Se um administrador perdeu o acesso, use o comando de acessos no servidor." } };
+    if (d.op === "ver") {
+      const [cred] = await tx.select().from(credenciais).where(eq(credenciais.mat, alvo.mat));
+      const codigo = !cred?.senha && cred?.codigoVisivel ? decifrar(cred.codigoVisivel, segredoCodigo) : null;
+      if (!codigo) return { status: 404, corpo: { erro: "Não há código guardado para este usuário. Gere um novo código." } };
+      await registrar(tx, eu.mat, "Consultou o código de ativação", `Usuário ${alvo.mat}`);
+      return { status: 200, corpo: { msg: "", codigo } };
+    }
     if (d.op === "codigo" || d.op === "resetar") {
       const [cred] = await tx.select().from(credenciais).where(eq(credenciais.mat, alvo.mat));
       const ativado = !!cred?.senha;
       if (d.op === "codigo" && ativado) return { status: 422, corpo: { erro: "Este usuário já criou a senha. Use “Resetar senha” para ele receber um novo código." } };
       if (d.op === "resetar" && !ativado) return { status: 422, corpo: { erro: "Este usuário ainda não criou a senha. Use “Gerar novo código”." } };
       const codigo = await gerarCodigo(tx, alvo.mat);
-      await registrar(tx, eu.mat, d.op === "resetar" ? "Resetou a senha do usuário" : "Gerou novo código de ativação", `Usuário ${alvo.mat}`, d.op === "resetar" ? "senha ativa" : "aguardando 1º acesso", "aguardando 1º acesso (código não registrado)", d.motivo);
+      await registrar(tx, eu.mat, d.op === "resetar" ? "Resetou a senha do usuário" : "Gerou novo código de ativação", `Usuário ${alvo.mat}`, d.op === "resetar" ? "senha ativa" : "aguardando 1º acesso", "aguardando 1º acesso (código não registrado)", d.motivo ?? "");
       return { status: 200, corpo: { msg: d.op === "resetar" ? "Senha resetada. O usuário volta para “Aguardando 1º acesso”." : "Novo código gerado.", codigo } };
     }
     if (d.op === "liberar") {
