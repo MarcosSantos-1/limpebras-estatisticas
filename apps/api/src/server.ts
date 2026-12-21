@@ -13,7 +13,7 @@ import {
 import { config } from "dotenv";
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
-import webpush from "web-push";
+import * as webpushModulo from "web-push";
 import { z } from "zod";
 import { armazenamento } from "./arquivos.ts";
 import { recortar } from "./visao.ts";
@@ -42,6 +42,8 @@ const ipDe = (req: FastifyRequest) => String(req.headers["x-cliente-ip"] ?? req.
 await app.register(rateLimit, { max: 300, timeWindow: "1 minute", keyGenerator: ipDe });
 const limiteLogin = { config: { rateLimit: { max: 20, timeWindow: "1 minute", keyGenerator: ipDe } } };
 
+// web-push é CommonJS: conforme o carregador, a API vem em `default` ou direto no módulo.
+const webpush = ((webpushModulo as { default?: typeof webpushModulo }).default ?? webpushModulo) as typeof webpushModulo;
 const pushLigado = !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
 if (pushLigado) webpush.setVapidDetails(env.VAPID_SUBJECT, env.VAPID_PUBLIC_KEY!, env.VAPID_PRIVATE_KEY!);
 
