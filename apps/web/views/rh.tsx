@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  type Feriado, type Perfil, type Usuario, DSEM_L, ROT_PERFIL, addDias, buscaCasa, casosConsecutivos, cmpUsuario, ehAdmin, competencias, cmpPessoa, colab, colabsLote, consultaGer, coordResp, diaSemana, fichaDe, fmtEm, fmtL, lotesEnc, lotesFiscal, nomeU, presencaPorLote, resumoDias, situacaoLote, statusDia,
+  type Feriado, type Perfil, type Usuario, DSEM_L, ROT_PERFIL, addDias, buscaCasa, casosConsecutivos, cmpUsuario, ehAdmin, ehIntocavel, competencias, cmpPessoa, colab, colabsLote, consultaGer, coordResp, diaSemana, fichaDe, fmtEm, fmtL, lotesEnc, lotesFiscal, nomeU, presencaPorLote, resumoDias, situacaoLote, statusDia,
 } from "@limpebras/domain";
 import { useMemo, useState } from "react";
 import { Ban, Copy, Eye, KeyRound, LockOpen, RotateCcw, Search, ShieldCheck, Unlock } from "lucide-react";
@@ -266,6 +266,7 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?:
           cab={["Matrícula", "Nome", "Perfil", "Lotes", "Situação", "Último acesso", ""]}
           linhas={lista.map((x) => {
             const admin = ehAdmin(x);
+            const fixo = ehIntocavel(x);
             const lotes = admin ? "Todos" : consultaGer(x) ? "Todos (consulta)" : (x.perfil === "FISCAL" ? lotesFiscal(st, x, hoje) : lotesEnc(st, x, hoje)).map((l) => l.id).join(", ") || "—";
             const a = acessos?.[x.mat];
             const s = situacao(x);
@@ -281,8 +282,8 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?:
                 <div key="b" className="acoes-usuario">
                   {(a?.tentativas ?? 0) >= st.config.tentativas1 && <Button size="sm" icone={Unlock} onPress={() => comMotivo(`Liberar tentativas de ${x.nome}`, "liberar", x.mat, x.nome)}>Liberar tentativas</Button>}
                   {s === "aguardando" && (a?.temCodigo ? <Button size="sm" variant="secondary" icone={Eye} onPress={() => verCodigo(x)}>Ver código</Button> : <Button size="sm" icone={KeyRound} onPress={() => gerarCodigo(x)}>Gerar código</Button>)}
-                  {admin ? (
-                    s !== "aguardando" && <span className="pequeno muted" title="Administradores ativos não são bloqueados nem têm a senha resetada pela tela.">Protegido</span>
+                  {fixo ? (
+                    s !== "aguardando" && <span className="pequeno muted" title="Os administradores dev e implantação não são bloqueados nem têm a senha resetada pela tela.">Protegido</span>
                   ) : (
                     <>
                       {s === "ativo" && <Button size="sm" variant="secondary" icone={RotateCcw} onPress={() => comMotivo(`Resetar a senha de ${x.nome}`, "resetar", x.mat, x.nome, "A senha atual deixa de valer e a pessoa volta para “Aguardando 1º acesso”. Ela recebe um novo código para criar outra senha.")}>Resetar senha</Button>}

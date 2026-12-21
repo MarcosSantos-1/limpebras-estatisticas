@@ -8,7 +8,7 @@ import {
   gravarDocumentos, gravarRastros, notificacoes, novoCodigo, sessoes, sha256, type Executor,
 } from "@limpebras/db";
 import {
-  type Acao, type Estado, type Notificacao, type Perfil, type Usuario, APP_NOME, COM_EXT, COM_MIME, ROT_PERFIL, agoraSP, comExt, comPodeVer, comValidarArquivo, contexto, ehAdmin, executar, feriadosSP, hojeSP,
+  type Acao, type Estado, type Notificacao, type Perfil, type Usuario, APP_NOME, COM_EXT, COM_MIME, ROT_PERFIL, agoraSP, comExt, comPodeVer, comValidarArquivo, contexto, ehIntocavel, executar, feriadosSP, hojeSP,
 } from "@limpebras/domain";
 import { config } from "dotenv";
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
@@ -266,9 +266,9 @@ app.post("/usuarios", async (req, res) => {
       return { status: 200, corpo: { msg: "Usuário criado.", codigo: await gerarCodigo(tx, d.mat) } };
     }
     if (!alvo) return { status: 404, corpo: { erro: "Usuário não encontrado." } };
-    // Administrador não é bloqueado nem tem a senha resetada; o código só vale para quem ainda não ativou (a checagem abaixo).
-    const protegido = ehAdmin(alvo) && ["resetar", "bloquear"].includes(d.op);
-    if (protegido) return { status: 403, corpo: { erro: "Administradores não podem ser bloqueados nem ter a senha resetada pela tela. Se um administrador perdeu o acesso, use o comando de acessos no servidor." } };
+    // Só os administradores dev e implantação não são bloqueados nem têm a senha resetada; o código só vale para quem ainda não ativou (a checagem abaixo).
+    const protegido = ehIntocavel(alvo) && ["resetar", "bloquear"].includes(d.op);
+    if (protegido) return { status: 403, corpo: { erro: "Os administradores “dev” e “implantação” não podem ser bloqueados nem ter a senha resetada pela tela. Se perderem o acesso, use o comando de acessos no servidor." } };
     if (d.op === "ver") {
       const [cred] = await tx.select().from(credenciais).where(eq(credenciais.mat, alvo.mat));
       const codigo = !cred?.senha && cred?.codigoVisivel ? decifrar(cred.codigoVisivel, segredoCodigo) : null;

@@ -51,6 +51,9 @@ export function cmpPessoa(ordem: OrdemPessoas = "mat") {
   };
 }
 /** Administrador do sistema = perfil RH: não é bloqueado nem recebe código pela tela. */
+/** Só estes dois não são bloqueados nem têm a senha resetada pela tela: o de desenvolvimento e o de implantação. */
+export const MATS_INTOCAVEIS = ["admin", "999999"];
+export const ehIntocavel = (u?: Pick<Usuario, "mat"> | null) => !!u && MATS_INTOCAVEIS.includes(u.mat);
 export const ehAdmin = (u?: Pick<Usuario, "perfil"> | null) => u?.perfil === "RH";
 const ORDEM_PERFIL: Perfil[] = ["RH", "GERENCIA", "SUPERVISOR", "ENCARREGADO", "FISCAL"];
 /** Lista de usuários: administradores primeiro, depois por perfil e matrícula/nome. */
