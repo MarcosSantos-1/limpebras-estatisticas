@@ -2,7 +2,7 @@
 
 import { APP_NOME, EMPRESA, ROT_PERFIL, comNaoLidos, fmtEm, navItens, permitidaView, subsVigentes, nomeU } from "@limpebras/domain";
 import {
-  ArrowLeftRight, BarChart3, Bell, BellRing, CalendarCheck, CalendarDays, ClipboardCheck, Cloud, CloudOff, CloudUpload, Eye, EyeOff, FileUp, History, House, KeyRound, ListChecks, LogIn, LogOut, Map as MapIcon, Megaphone, Menu, PartyPopper, Receipt, ScrollText, Settings, ShieldCheck, Smartphone, Sparkles, Tags, TreePalm, UserRound, UserRoundSearch, Users, UserCog, WifiOff, X, ChevronDown,
+  ArrowLeftRight, BarChart3, Bell, BellRing, CalendarCheck, CalendarDays, ClipboardCheck, Cloud, CloudOff, CloudUpload, Eye, EyeOff, FileUp, History, House, KeyRound, ListChecks, LogIn, LogOut, Map as MapIcon, Megaphone, Menu, PartyPopper, Receipt, ScrollText, Settings, ShieldCheck, Smartphone, Tags, TreePalm, UserRound, UserRoundSearch, Users, UserCog, WifiOff, X, ChevronDown,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Aviso, Button, Folha, Janela, Suspenso, TelaEsqueleto, Toasts, abrirJanela } from "@/components/ui";
@@ -161,63 +161,43 @@ function Login() {
   };
 
   return (
-    <div className="login gutter">
-      <span className="orbe a" />
-      <span className="orbe b" />
-      <div className="login-tema"><SeletorTema escuro /></div>
-      <div className="login-caixa">
-        <div className="login-info">
-          <div className="marca">
-            <Logo />
-            <div>
-              {APP_NOME}
-              <small>Limpebras SP · controle diário das equipes</small>
-            </div>
-          </div>
-          <h2><Sparkles size={20} /> Seu dia de campo, num só lugar</h2>
-          <div className="item">
-            <span className="ic"><ClipboardCheck size={20} /></span>
-            <div><b>Preencha em poucos toques</b><span>Presença, faltas e ocorrências de toda a equipe, direto do celular.</span></div>
-          </div>
-          <div className="item">
-            <span className="ic"><CloudOff size={20} /></span>
-            <div><b>Funciona sem sinal</b><span>O dia fica salvo no aparelho e sobe sozinho quando a conexão voltar.</span></div>
-          </div>
-          <div className="item">
-            <span className="ic"><BellRing size={20} /></span>
-            <div><b>Avisos na hora</b><span>Aprovações, devoluções e comunicados chegam como notificação.</span></div>
-          </div>
-          <p className="fim">{EMPRESA.razao} · CNPJ {EMPRESA.cnpj}</p>
+    <div className="login">
+      <aside className="login-lado">
+        <LinhasFundo />
+        <div className="login-marca">
+          <Logo />
         </div>
-        <form className="card flex flex-col gap-4" onSubmit={enviar}>
+        <div className="login-texto">
+          <p className="login-nome">{APP_NOME}</p>
+          <h2>Controle diário das equipes, do campo ao RH.</h2>
+          <p>Lançamento, aprovação e conferência da estatística de cada lote, com ou sem sinal.</p>
+        </div>
+        <p className="login-fim">{EMPRESA.razao} · CNPJ {EMPRESA.cnpj}</p>
+      </aside>
+      <main className="login-area">
+        <div className="login-tema"><SeletorTema /></div>
+        <form className="login-form" onSubmit={enviar}>
           <div>
-            <h1 className="text-2xl">{aba === "entrar" ? "Bem-vindo de volta" : "Crie seu acesso"}</h1>
-            <p className="pequeno muted mt-1">{aba === "entrar" ? "Entre com sua matrícula e senha." : "Use o código de ativação entregue pelo RH."}</p>
+            <h1>{aba === "entrar" ? "Entrar" : "Primeiro acesso"}</h1>
+            <p className="muted mt-1">{aba === "entrar" ? "Use sua matrícula e senha." : "Use o código de ativação entregue pelo RH."}</p>
           </div>
-          <div className="abas" role="tablist">
-            <button type="button" role="tab" aria-selected={aba === "entrar"} className={aba === "entrar" ? "ativo" : ""} onClick={() => trocar("entrar")}>Entrar</button>
+          <div className="login-abas" role="tablist">
+            <button type="button" role="tab" aria-selected={aba === "entrar"} className={aba === "entrar" ? "ativo" : ""} onClick={() => trocar("entrar")}>Já tenho senha</button>
             <button type="button" role="tab" aria-selected={aba === "primeiro"} className={aba === "primeiro" ? "ativo" : ""} onClick={() => trocar("primeiro")}>Primeiro acesso</button>
           </div>
           <label className="campo">
             Matrícula
-            <span className="campo-icone">
-              <UserRound size={17} />
-              <input value={mat} onChange={(e) => setMat(e.target.value.trim())} inputMode="text" autoCapitalize="none" autoCorrect="off" autoComplete="username" required />
-            </span>
+            <input value={mat} onChange={(e) => setMat(e.target.value.trim())} inputMode="text" autoCapitalize="none" autoCorrect="off" autoComplete="username" required />
           </label>
           {aba === "primeiro" && (
             <label className="campo">
-              Código de ativação (entregue pelo RH)
-              <span className="campo-icone">
-                <KeyRound size={17} />
-                <input value={codigo} onChange={(e) => setCodigo(e.target.value.toUpperCase())} placeholder="ATV-XXXX-XXXX" autoComplete="one-time-code" autoCapitalize="characters" required />
-              </span>
+              Código de ativação
+              <input value={codigo} onChange={(e) => setCodigo(e.target.value.toUpperCase())} placeholder="ATV-XXXX-XXXX" autoComplete="one-time-code" autoCapitalize="characters" required />
             </label>
           )}
           <label className="campo">
             {aba === "entrar" ? "Senha" : "Crie sua senha"}
-            <span className="senha-campo campo-icone">
-              <ShieldCheck size={17} />
+            <span className="senha-campo">
               <input type={ver ? "text" : "password"} value={senha} onChange={(e) => setSenha(e.target.value)} autoComplete={aba === "entrar" ? "current-password" : "new-password"} required />
               <button type="button" aria-label={ver ? "Ocultar senha" : "Mostrar senha"} onClick={() => setVer(!ver)}>{ver ? <EyeOff size={18} /> : <Eye size={18} />}</button>
             </span>
@@ -225,20 +205,28 @@ function Login() {
           {aba === "primeiro" && (
             <label className="campo">
               Repita a senha
-              <span className="campo-icone">
-                <ShieldCheck size={17} />
-                <input type={ver ? "text" : "password"} value={senha2} onChange={(e) => setSenha2(e.target.value)} autoComplete="new-password" required />
-              </span>
+              <input type={ver ? "text" : "password"} value={senha2} onChange={(e) => setSenha2(e.target.value)} autoComplete="new-password" required />
             </label>
           )}
           {erro && <Aviso tom="bad">{erro}</Aviso>}
-          <Button type="submit" size="lg" icone={LogIn} isDisabled={ocupado || !mat || !senha}>{ocupado ? "Aguarde…" : aba === "entrar" ? "Entrar" : "Criar senha e entrar"}</Button>
+          <Button type="submit" size="lg" semIcone isDisabled={ocupado || !mat || !senha}>{ocupado ? "Aguarde…" : aba === "entrar" ? "Entrar" : "Criar senha e entrar"}</Button>
           <p className="pequeno muted">
-            {aba === "entrar" ? "Esqueceu a senha? Procure o RH, que confere sua identidade e gera um novo código de ativação. Não é preciso e-mail." : "A senha precisa de 8 caracteres ou mais, com letras e números."}
+            {aba === "entrar" ? "Esqueceu a senha? Procure o RH: ele confere sua identidade e gera um novo código. Não é preciso e-mail." : "A senha precisa de 8 caracteres ou mais, com letras e números."}
           </p>
         </form>
-      </div>
+      </main>
     </div>
+  );
+}
+
+/** Linhas de contorno que se movem devagar no painel da marca (só CSS). */
+function LinhasFundo() {
+  return (
+    <svg className="login-linhas" viewBox="0 0 696 560" preserveAspectRatio="xMidYMax slice" fill="none" aria-hidden>
+      {Array.from({ length: 34 }, (_, i) => (
+        <path key={i} pathLength={1} d={`M-${380 - i * 5} -${189 + i * 6}C-${380 - i * 5} -${189 + i * 6} -${312 - i * 5} ${216 - i * 6} ${152 - i * 5} ${343 - i * 6}C${616 - i * 5} ${470 - i * 6} ${684 - i * 5} ${875 - i * 6} ${684 - i * 5} ${875 - i * 6}`} strokeWidth={0.5 + i * 0.02} style={{ animationDelay: `-${(i * 1.7) % 24}s`, opacity: 0.2 + i * 0.014 }} />
+      ))}
+    </svg>
   );
 }
 
