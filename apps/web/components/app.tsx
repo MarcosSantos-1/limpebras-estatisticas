@@ -127,6 +127,14 @@ const Logo = () => (
   </span>
 );
 
+/** ATV-XXXX-XXXX: os hífens entram sozinhos; vale digitar ou colar com ou sem eles. */
+function mascaraCodigo(v: string) {
+  const limpo = v.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const resto = v.toUpperCase().startsWith("ATV-") || (limpo.length === 11 && limpo.startsWith("ATV")) ? limpo.replace(/^ATV/, "") : limpo;
+  const r = resto.slice(0, 8);
+  return r ? `ATV-${r.slice(0, 4)}${r.length > 4 ? `-${r.slice(4)}` : ""}` : "";
+}
+
 function Login() {
   const [aba, setAba] = useState<"entrar" | "primeiro">("entrar");
   const [mat, setMat] = useState("");
@@ -140,7 +148,10 @@ function Login() {
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
     setErro("");
-    if (aba === "primeiro" && senha !== senha2) return setErro("As duas senhas não são iguais.");
+    if (aba === "primeiro") {
+      if (senha !== senha2) return setErro("As duas senhas não são iguais.");
+      if (senha.length < 8 || !/[A-Za-z]/.test(senha) || !/\d/.test(senha)) return setErro("A senha precisa de 8 caracteres ou mais, com letras e números.");
+    }
     setOcupado(true);
     try {
       const { status, dados } = await pedir(aba === "entrar" ? "entrar" : "primeiro", aba === "entrar" ? { mat, senha } : { mat, codigo, senha });
@@ -192,7 +203,7 @@ function Login() {
           {aba === "primeiro" && (
             <label className="campo">
               Código de ativação
-              <input value={codigo} onChange={(e) => setCodigo(e.target.value.toUpperCase())} placeholder="ATV-XXXX-XXXX" autoComplete="one-time-code" autoCapitalize="characters" required />
+              <input value={codigo} onChange={(e) => setCodigo(mascaraCodigo(e.target.value))} placeholder="ATV-XXXX-XXXX" maxLength={13} className="codigo-campo" autoComplete="one-time-code" autoCapitalize="characters" autoCorrect="off" spellCheck={false} required />
             </label>
           )}
           <label className="campo">

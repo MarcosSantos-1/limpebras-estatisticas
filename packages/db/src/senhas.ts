@@ -30,6 +30,12 @@ export function decifrar(guardado: string, segredo: string) {
     return null;
   }
 }
+/** Aceita o código com ou sem hífens, com ou sem "ATV", em qualquer caixa. */
+export function normalizarCodigo(digitado: string) {
+  let c = digitado.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (c.length === 11 && c.startsWith("ATV")) c = c.slice(3);
+  return c.length === 8 ? `ATV-${c.slice(0, 4)}-${c.slice(4)}` : digitado.trim().toUpperCase();
+}
 export const sha256 = (v: string | Uint8Array) => createHash("sha256").update(v).digest("hex");
 
 /** Código de ativação: ATV-XXXX-XXXX, sem caracteres ambíguos. */

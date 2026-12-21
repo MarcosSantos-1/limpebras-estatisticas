@@ -4,7 +4,7 @@ import compress from "@fastify/compress";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import {
-  anexos, acoesAplicadas, assinaturasPush, auditoria, carregarEstado, cifrar, conferirHash, credenciais, decifrar, criarBanco, documentos, gerarHash, gravarDiferencas,
+  anexos, acoesAplicadas, assinaturasPush, auditoria, carregarEstado, cifrar, conferirHash, credenciais, decifrar, normalizarCodigo, criarBanco, documentos, gerarHash, gravarDiferencas,
   gravarDocumentos, gravarRastros, notificacoes, novoCodigo, sessoes, sha256, type Executor,
 } from "@limpebras/db";
 import {
@@ -125,7 +125,7 @@ app.post("/primeiro", limiteLogin, async (req, res) => {
   if (segundos) return recusar(res, 429, msgBloqueio(segundos));
   const st = await carregarEstado(db);
   const u = st.usuarios.find((x) => x.mat === mat && x.ativo);
-  if (!u || !c?.codigo || c.codigo !== sha256(codigo.toUpperCase())) {
+  if (!u || !c?.codigo || c.codigo !== sha256(normalizarCodigo(codigo))) {
     await falha(st, mat);
     return recusar(res, 401, "Matrícula ou código de ativação inválidos. Confira com o RH.");
   }
