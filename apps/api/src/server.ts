@@ -263,8 +263,9 @@ app.post("/usuarios", async (req, res) => {
       return { status: 200, corpo: { msg: "Usuário criado.", codigo: await gerarCodigo(tx, d.mat) } };
     }
     if (!alvo) return { status: 404, corpo: { erro: "Usuário não encontrado." } };
-    const protegido = ehAdmin(alvo) && ["codigo", "resetar", "bloquear"].includes(d.op);
-    if (protegido) return { status: 403, corpo: { erro: "Administradores não podem ser bloqueados nem ter código ou senha alterados pela tela. Em caso de necessidade, use o comando de acessos no servidor." } };
+    // Administrador não é bloqueado nem tem a senha resetada; o código só vale para quem ainda não ativou (a checagem abaixo).
+    const protegido = ehAdmin(alvo) && ["resetar", "bloquear"].includes(d.op);
+    if (protegido) return { status: 403, corpo: { erro: "Administradores não podem ser bloqueados nem ter a senha resetada pela tela. Se um administrador perdeu o acesso, use o comando de acessos no servidor." } };
     if (d.op === "codigo" || d.op === "resetar") {
       const [cred] = await tx.select().from(credenciais).where(eq(credenciais.mat, alvo.mat));
       const ativado = !!cred?.senha;

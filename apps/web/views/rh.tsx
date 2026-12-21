@@ -261,7 +261,11 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?:
                 <div key="b" className="flex flex-wrap gap-1">
                   {(a?.tentativas ?? 0) >= st.config.tentativas1 && <Button size="sm" onPress={() => comMotivo(`Liberar tentativas de ${x.nome}`, "liberar", x.mat, x.nome)}>Liberar</Button>}
                   {admin ? (
-                    <span className="pequeno muted" title="Administradores não são bloqueados nem têm código ou senha alterados pela tela.">Protegido</span>
+                    s === "aguardando" ? (
+                      <Button size="sm" variant="tertiary" onPress={() => comMotivo(`Gerar novo código para ${x.nome}`, "codigo", x.mat, x.nome, "O código anterior deixa de valer. A pessoa usa “Primeiro acesso” com o novo código.")}>Gerar novo código</Button>
+                    ) : (
+                      <span className="pequeno muted" title="Administradores ativos não são bloqueados nem têm a senha resetada pela tela.">Protegido</span>
+                    )
                   ) : (
                     <>
                       {s === "aguardando" && <Button size="sm" variant="tertiary" onPress={() => comMotivo(`Gerar novo código para ${x.nome}`, "codigo", x.mat, x.nome, "O código anterior deixa de valer. A pessoa usa “Primeiro acesso” com o novo código.")}>Gerar novo código</Button>}
