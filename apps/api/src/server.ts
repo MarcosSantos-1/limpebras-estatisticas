@@ -344,7 +344,7 @@ app.get<{ Querystring: { ano?: string } }>("/feriados/sugestao", async (req, res
 });
 
 /* ---------- avisos no aparelho (Web Push) ---------- */
-async function enviarPush(novas: Notificacao[]) {
+async function enviarPush(novas: Notificacao[], teste = false) {
   if (!pushLigado || !novas.length) return;
   const subs = await db.select().from(assinaturasPush).where(inArray(assinaturasPush.mat, [...new Set(novas.map((n) => n.para))]));
   if (!subs.length) return;
@@ -353,7 +353,7 @@ async function enviarPush(novas: Notificacao[]) {
     novas.flatMap((n) =>
       subs.filter((s) => s.mat === n.para).map(async (s) => {
         const url = n.key?.startsWith("com:") ? `/#/com-ver?id=${n.key.slice(4)}` : "/#/notif";
-        const carga = JSON.stringify({ titulo: APP_NOME, corpo: n.txt.slice(0, 200), url, tag: n.key ?? n.id });
+        const carga = JSON.stringify({ titulo: APP_NOME, corpo: n.txt.slice(0, 200), url, tag: n.key ?? n.id, teste });
         try {
           await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, carga, { TTL: 86_400, urgency: "high" });
         } catch (e) {
@@ -391,7 +391,7 @@ app.post("/push/teste", async (req, res) => {
   if (!pushLigado) return recusar(res, 503, "Avisos no aparelho ainda não foram configurados no servidor.");
   const [tem] = await db.select().from(assinaturasPush).where(eq(assinaturasPush.mat, u.mat)).limit(1);
   if (!tem) return recusar(res, 422, "Este aparelho ainda não está cadastrado. Ative os avisos primeiro.");
-  await enviarPush([{ id: randomUUID(), para: u.mat, em: agoraSP(), txt: "Teste: se você está lendo isto, os avisos estão funcionando neste aparelho.", key: null, lida: true }]);
+  await enviarPush([{ id: randomUUID(), para: u.mat, em: agoraSP(), txt: "Teste: se você está lendo isto, os avisos estão funcionando neste aparelho.", key: null, lida: true }], true);
   return { ok: true };
 });
 

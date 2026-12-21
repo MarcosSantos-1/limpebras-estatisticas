@@ -1,5 +1,5 @@
 // Guarda as telas do app para abrirem sem sinal. Dados da API nunca vão para o cache.
-const CACHE = "estatistica-v5";
+const CACHE = "estatistica-v6";
 const TELAS = ["/"];
 
 async function preparar() {
@@ -64,10 +64,12 @@ self.addEventListener("push", (e) => {
   }
   e.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((abertas) => {
-      if (abertas.some((c) => c.visibilityState === "visible" && c.focused)) {
+      // Teste de diagnóstico sempre mostra a notificação do sistema; os demais avisos, com a tela à vista, aparecem na própria tela.
+      if (!d.teste && abertas.some((c) => c.visibilityState === "visible" && c.focused)) {
         abertas.forEach((c) => c.postMessage({ tipo: "push" }));
         return;
       }
+      abertas.forEach((c) => c.postMessage({ tipo: "push", teste: !!d.teste, corpo: d.corpo }));
       return self.registration.showNotification(d.titulo || "ESTATÍSTICA", {
         body: d.corpo || "Você tem um novo aviso.",
         icon: "/icons/icon-192.png",

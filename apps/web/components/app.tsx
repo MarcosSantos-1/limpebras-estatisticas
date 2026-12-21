@@ -74,7 +74,11 @@ export function App() {
     document.addEventListener("visibilitychange", tentar);
     const timer = setInterval(tentar, 60_000);
     // O serviço do app avisa quando chega um aviso do servidor enquanto a tela está aberta.
-    const doServico = (e: MessageEvent) => e.data?.tipo === "push" && void atualizar();
+    const doServico = (e: MessageEvent) => {
+      if (e.data?.tipo !== "push") return;
+      void atualizar();
+      if (e.data.teste) avisar(e.data.corpo ?? "Teste recebido.", "ok", "Aviso do aparelho");
+    };
     navigator.serviceWorker?.addEventListener("message", doServico);
     return () => {
       navigator.serviceWorker?.removeEventListener("message", doServico);
