@@ -209,7 +209,7 @@ function Login() {
           </div>
           <label className="campo">
             Matrícula
-            <input value={mat} onChange={(e) => setMat(e.target.value.trim())} inputMode="numeric" pattern="[0-9]*" autoCapitalize="none" autoCorrect="off" autoComplete="username" required />
+            <input value={mat} onChange={(e) => setMat(e.target.value.trim().toLowerCase())} inputMode="numeric" pattern="[0-9]+|admin" title="Digite só os números da matrícula" autoCapitalize="none" autoCorrect="off" autoComplete="username" required />
           </label>
           {aba === "primeiro" && (
             <label className="campo">
