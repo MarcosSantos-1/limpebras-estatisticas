@@ -260,6 +260,7 @@ input[type="date"], input[type="time"] { display: none; }
 .tag.abandono { background: var(--bad-bg); color: var(--bad); }
 .tag.afastado, .tag.folga { background: var(--warn-bg); color: var(--warn); }
 .tag.imp-rh { background: var(--info-bg); color: var(--info); }
+.tag.espelho { background: var(--violeta); color: #fff; border-color: transparent; }
 
 /* tabelas: no celular cada linha vira um cartão, sem rolagem lateral */
 .rol { overflow-x: auto; max-width: 100%; }
@@ -268,6 +269,8 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 
 .t th:first-child { border-top-left-radius: 10px; } .t th:last-child { border-top-right-radius: 10px; }
 .t td { border-bottom: 1px solid var(--line); padding: 10px 8px; vertical-align: top; transition: background 0.15s; }
 .t tbody tr:hover td { background: color-mix(in srgb, var(--azul) 7%, var(--surface)); }
+.t tbody tr.linha-espelho td, .t tbody tr.linha-espelho:hover td { background: var(--roxo-bg); }
+.t tbody tr.linha-espelho td:first-child { box-shadow: inset 4px 0 0 var(--violeta); }
 .vazio { padding: 28px 16px; text-align: center; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .vazio .ic-vazio { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; color: var(--azul); background: var(--azul-claro); }
 @media (max-width: 899px) {
@@ -282,6 +285,9 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 
   .t td[data-label=""]::before { display: none; }
   .t td[data-label=""] { justify-content: flex-end; }
   .t tbody tr:hover td { background: transparent; }
+  .t tbody tr.linha-espelho { background: var(--roxo-bg); border-left-color: var(--violeta); }
+  .t tbody tr.linha-espelho td, .t tbody tr.linha-espelho:hover td { background: transparent; }
+  .t tbody tr.linha-espelho td:first-child { box-shadow: none; }
 }
 
 /* tira de dias: no celular vira um calendário em grade, sem rolagem */

@@ -5,7 +5,7 @@ import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import {
   anexos, acoesAplicadas, assinaturasPush, auditoria, carregarEstado, cifrar, conferirHash, credenciais, decifrar, normalizarCodigo, criarBanco, documentos, gerarHash, gravarDiferencas,
-  gravarDocumentos, gravarRastros, notificacoes, novoCodigo, sessoes, sha256, type Executor,
+  gravarDocumentos, gravarRastros, notificacoes, registros, novoCodigo, sessoes, sha256, type Executor,
 } from "@limpebras/db";
 import {
   type Acao, type Estado, type Notificacao, type Perfil, type Usuario, APP_NOME, COM_EXT, addDias, avisosExperiencia, dataValida, COM_MIME, ROT_PERFIL, agoraSP, comExt, comPodeVer, comValidarArquivo, contexto, ehAdmin, ehIntocavel, executar, feriadosSP, hojeSP,
@@ -268,6 +268,8 @@ const PERFIS = ["FISCAL", "ENCARREGADO", "SUPERVISOR", "GERENCIA", "RH"] as cons
 const corpoUsuario = z.discriminatedUnion("op", [
   z.object({ op: z.literal("novo"), mat: z.string().regex(/^\d{1,10}$/, "A matrícula deve ter só números."), nome: z.string().trim().min(5, "Informe o nome completo.").max(120), perfil: z.enum(PERFIS) }),
   z.object({ op: z.literal("espelho"), mat: z.string() }),
+  z.object({ op: z.literal("eliminarEspelho"), mat: z.string() }),
+  z.object({ op: z.literal("cancelarCodigo"), mat: z.string() }),
   z.object({ op: z.literal("codigo"), mat: z.string(), motivo: z.string().trim().max(300).optional() }),
   z.object({ op: z.literal("ver"), mat: z.string() }),
   z.object({ op: z.literal("lote"), mats: z.array(z.string().max(12)).min(1).max(200) }),
@@ -310,12 +312,31 @@ app.post("/usuarios", async (req, res) => {
     if (!alvo) return { status: 404, corpo: { erro: "Usuário não encontrado." } };
     if (d.op === "espelho") {
       if (alvo.espelho || !alvo.ativo || ehAdmin(alvo)) return { status: 422, corpo: { erro: "O espelho só pode ser criado para um usuário ativo que não seja administrador." } };
+      const atual = st.usuarios.find((x) => x.espelho);
+      if (atual) return { status: 422, corpo: { erro: `Já existe um espelho (${atual.nome}). Elimine-o antes de criar outro.` } };
       const mat = `99${alvo.mat}`;
       if (st.usuarios.some((x) => x.mat === mat)) return { status: 422, corpo: { erro: `Já existe um usuário com a matrícula ${mat}.` } };
       const novo: Usuario = { mat, nome: `Espelho de ${alvo.nome}`, perfil: alvo.perfil, ativo: true, espelho: alvo.mat };
       await gravarDocumentos(tx, [{ colecao: "usuarios", id: mat, json: JSON.stringify(novo) }]);
       await registrar(tx, eu.mat, "Criou acesso espelho (só consulta)", `Usuário ${mat}`, `Vê como ${alvo.mat}`);
       return { status: 200, corpo: { msg: "Acesso espelho criado.", mat, codigo: await gerarCodigo(tx, mat) } };
+    }
+    if (d.op === "eliminarEspelho") {
+      if (!alvo.espelho) return { status: 422, corpo: { erro: "Só um acesso espelho pode ser eliminado por aqui." } };
+      await tx.delete(sessoes).where(eq(sessoes.mat, alvo.mat));
+      await tx.delete(credenciais).where(eq(credenciais.mat, alvo.mat));
+      await tx.delete(registros).where(and(eq(registros.colecao, "usuarios"), eq(registros.id, alvo.mat)));
+      await registrar(tx, eu.mat, "Eliminou acesso espelho", `Usuário ${alvo.mat}`, "", "", `Via como ${alvo.espelho}`);
+      return { status: 200, corpo: { msg: "Espelho eliminado. A pessoa espelhada não foi alterada." } };
+    }
+    if (d.op === "cancelarCodigo") {
+      if (ehIntocavel(alvo)) return { status: 403, corpo: { erro: "O código dos administradores “dev” e “implantação” não pode ser cancelado pela tela." } };
+      const [cred] = await tx.select().from(credenciais).where(eq(credenciais.mat, alvo.mat));
+      if (cred?.senha) return { status: 422, corpo: { erro: "Este usuário já usou o código e criou a senha." } };
+      if (!cred?.codigo) return { status: 422, corpo: { erro: "Não há código para cancelar." } };
+      await tx.update(credenciais).set({ codigo: null, codigoVisivel: null }).where(eq(credenciais.mat, alvo.mat));
+      await registrar(tx, eu.mat, "Cancelou o código de ativação", `Usuário ${alvo.mat}`);
+      return { status: 200, corpo: { msg: "Código cancelado. Ele não funciona mais." } };
     }
     // Só os administradores dev e implantação não são bloqueados nem têm a senha resetada; o código só vale para quem ainda não ativou (a checagem abaixo).
     const protegido = ehIntocavel(alvo) && ["resetar", "bloquear"].includes(d.op);

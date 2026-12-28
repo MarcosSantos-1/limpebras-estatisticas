@@ -1,10 +1,10 @@
 "use client";
 
 import {
-  type Feriado, type Perfil, type Usuario, DSEM_L, ROT_PERFIL, addDias, buscaCasa, casosConsecutivos, cmpUsuario, ehAdmin, ehIntocavel, competencias, cmpPessoa, colab, colabsLote, consultaGer, coordResp, diaSemana, fichaDe, fmtEm, fmtL, lotesEnc, lotesFiscal, noPeriodo, nomeU, presencaPorLote, resumoDias, situacaoLote, statusDia,
+  type Feriado, type Perfil, type Usuario, DSEM_L, ROT_PERFIL, addDias, buscaCasa, casosConsecutivos, cmpUsuario, ehAdmin, ehIntocavel, competencias, cmpPessoa, colab, colabsLote, consultaGer, coordResp, diaSemana, fichaDe, fmtEm, fmtL, lotesEnc, lotesFiscal, noPeriodo, nomeU, presencaPorLote, resumoDias, situacaoLote, statusDia, subsVigentes,
 } from "@limpebras/domain";
-import { useMemo, useState } from "react";
-import { Ban, Copy, Eye, KeyRound, ListChecks as IcLista, LockOpen, RotateCcw, Search, ShieldCheck, Unlock } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
+import { Ban, Copy, Eye, KeyRound, ListChecks as IcLista, LockOpen, RotateCcw, Search, ShieldCheck, Trash2, Unlock } from "lucide-react";
 import { Abas, Aviso, BuscaPessoa, Button, Cartao, Cod, Data, Escolha, Etiqueta, Filtros, Indicadores, Marca, Tabela, Texto, Titulo, abrirJanela, campoMotivo } from "@/components/ui";
 import { CartaoAvisos } from "@/components/avisos";
 import { type CodigoGerado, CodigosGerados } from "@/components/codigos";
@@ -202,8 +202,8 @@ export function mostrarCodigo(nome: string, mat: string, codigo: string, outro?:
       <>
         <p><b>{nome}</b> (matrícula {mat})</p>
         <p className="text-2xl font-semibold tracking-widest tabular-nums">{codigo}</p>
-        <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" icone={Copy} onPress={() => void navigator.clipboard?.writeText(codigo).then(() => avisar("Código copiado.", "ok"))}>Copiar código</Button>{outro && <Button size="sm" variant="ghost" semIcone onPress={outro}>Gerar outro</Button>}</div>
-        <p className="text-muted">Entregue pessoalmente. Fica disponível em “Ver código” até a pessoa criar a senha e não aparece na auditoria.</p>
+        <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" icone={Copy} onPress={() => void navigator.clipboard?.writeText(codigo).then(() => avisar("Código copiado.", "ok"))}>Copiar código</Button>{outro && <Button size="sm" variant="ghost" semIcone onPress={outro}>Gerar outro</Button>}{!ehIntocavel({ mat }) && <Button size="sm" variant="danger-soft" icone={Ban} onPress={() => void acaoUsuario({ op: "cancelarCodigo", mat }).then((r) => r.erro || abrirJanela(null))}>Cancelar código</Button>}</div>
+        <p className="text-muted">Entregue pessoalmente. Fica disponível em “Ver código” até a pessoa criar a senha e não aparece na auditoria. Se gerou por engano, use “Cancelar código”: ele deixa de valer e a pessoa volta para “Gerar código”.</p>
       </>
     ),
   });
@@ -263,7 +263,7 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos, espelhos = [] }: Tel
   const criarEspelho = (x: Usuario) =>
     abrirJanela({
       titulo: `Criar acesso espelho de ${x.nome}?`,
-      corpo: <p>Quem entrar com ele vê as mesmas telas e os mesmos dados reais desta pessoa, mas não consegue gravar nada. Bloqueie o espelho quando o teste terminar.</p>,
+      corpo: <p>Quem entrar com ele vê as mesmas telas e os mesmos dados reais desta pessoa, mas não consegue gravar nada. Só existe um espelho por vez: elimine-o quando o teste terminar.</p>,
       ok: "Criar espelho",
       aoConfirmar: async () => {
         const r = await acaoUsuario({ op: "espelho", mat: x.mat });
@@ -271,6 +271,28 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos, espelhos = [] }: Tel
         return r;
       },
     });
+  const eliminarEspelho = (x: Usuario) =>
+    abrirJanela({
+      titulo: `Eliminar ${x.nome}?`,
+      corpo: <p>O acesso espelho é apagado do sistema e quem estiver usando é desconectado. A pessoa espelhada não é alterada.</p>,
+      ok: "Eliminar espelho",
+      perigo: true,
+      aoConfirmar: () => acaoUsuario({ op: "eliminarEspelho", mat: x.mat }),
+    });
+  /** O que a pessoa espelhada responde hoje: lotes próprios e substituições em vigor. */
+  const alcance = (d: Usuario) => {
+    const lotes = consultaGer(d) ? st.lotes.filter((l) => l.coord === d.mat) : d.perfil === "FISCAL" ? lotesFiscal(st, d, hoje) : lotesEnc(st, d, hoje);
+    const subs = subsVigentes(st, hoje);
+    return (
+      <div className="flex max-w-64 flex-col gap-0.5 text-xs">
+        {consultaGer(d) && <span>Vê todos os lotes (consulta)</span>}
+        <span><b>{consultaGer(d) ? "Coordenador de" : "Lotes"}:</b> {lotes.map((l) => `${l.id} ${l.nome}`).join(", ") || "nenhum"}</span>
+        {subs.filter((s) => s.subst === d.mat).map((s) => <span key={s.id}><b>Substitui:</b> {nomeU(st, s.titular)} até {fmtL(s.fim)}</span>)}
+        {subs.filter((s) => s.titular === d.mat).map((s) => <span key={s.id}><b>Substituído por:</b> {nomeU(st, s.subst)} até {fmtL(s.fim)}</span>)}
+        {!subs.some((s) => s.subst === d.mat || s.titular === d.mat) && <span><b>Substituição:</b> nenhuma em vigor</span>}
+      </div>
+    );
+  };
   /** Primeiro código: gera direto, sem pedir motivo. */
   const gerarCodigo = async (x: Usuario) => {
     const r = await acaoUsuario({ op: "codigo", mat: x.mat });
@@ -309,7 +331,7 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos, espelhos = [] }: Tel
       avisar("Sem conexão. Esta ação precisa de internet.", "bad");
     }
   }
-  const lista = usuarios.filter((x) => buscaCasa(x.mat, x.nome, q) && (sit === "todos" || situacao(x) === sit)).sort(cmpUsuario(ordem));
+  const lista = usuarios.filter((x) => buscaCasa(x.mat, x.nome, q) && (sit === "todos" || situacao(x) === sit)).sort((a, b) => Number(!!b.espelho) - Number(!!a.espelho) || cmpUsuario(ordem)(a, b));
   return (
     <>
       <Titulo sub="Acesso por matrícula e senha. O primeiro acesso usa um código entregue pelo RH. Administradores aparecem primeiro." acao={<div className="flex flex-wrap gap-2"><Button variant="secondary" icone={IcLista} onPress={() => (modo ? sair() : setModo(true))}>{modo ? "Cancelar seleção" : "Gerar vários códigos"}</Button><Button onPress={novo}>Novo usuário</Button></div>}>Usuários e permissões</Titulo>
@@ -337,24 +359,28 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos, espelhos = [] }: Tel
             const s = situacao(x);
             return {
               key: x.mat,
+              fixa: !!x.espelho,
+              classe: x.espelho ? "linha-espelho" : undefined,
               cel: [
                 ...(modo ? [elegivel(x) ? <Marca key="m" rotulo={`Selecionar ${x.nome}`} marcado={sel.includes(x.mat)} onChange={(v) => marcar(x.mat, v)} /> : <span key="m" className="pequeno muted" title={ehAdmin(x) ? "Administrador" : "Já criou a senha ou está bloqueado"}>—</span>] : []),
                 x.mat,
-                x.nome,
-                admin ? <span key="p" className="inline-flex items-center gap-1.5"><ShieldCheck size={15} aria-hidden /> Administrador</span> : x.espelho ? `${ROT_PERFIL[x.perfil]} (só consulta)` : ROT_PERFIL[x.perfil],
-                <div key="l" className="max-w-48 text-xs">{lotes}</div>,
+                x.espelho ? <div key="n"><b>{x.nome}</b><small className="pequeno muted block">Vê como a matrícula {x.espelho}</small></div> : x.nome,
+                admin ? <span key="p" className="inline-flex items-center gap-1.5"><ShieldCheck size={15} aria-hidden /> Administrador</span> : x.espelho ? `${ROT_PERFIL[dono.perfil]} (só consulta)` : ROT_PERFIL[x.perfil],
+                x.espelho ? <Fragment key="l">{alcance(dono)}</Fragment> : <div key="l" className="max-w-48 text-xs">{lotes}</div>,
+                x.espelho ? <div key="s" className="tags-sit"><span className="tag espelho">Espelho</span><Etiqueta tom={s === "ativo" ? "ok" : s === "bloqueado" ? "bad" : "alerta"}>{s === "ativo" ? "Ativo" : s === "bloqueado" ? "Bloqueado" : "Aguardando 1º acesso"}</Etiqueta></div> :
                 s === "bloqueado" ? <Etiqueta key="s" tom="bad">Bloqueado</Etiqueta> : s === "ativo" ? <Etiqueta key="s" tom="ok">Ativo</Etiqueta> : <Etiqueta key="s" tom="alerta">Aguardando 1º acesso</Etiqueta>,
                 x.ultimo ? fmtEm(x.ultimo) : "—",
                 <div key="b" className="acoes-usuario">
                   {(a?.tentativas ?? 0) >= st.config.tentativas1 && <Button size="sm" icone={Unlock} onPress={() => comMotivo(`Liberar tentativas de ${x.nome}`, "liberar", x.mat, x.nome)}>Liberar tentativas</Button>}
                   {s === "aguardando" && (a?.temCodigo ? <Button size="sm" variant="secondary" icone={Eye} onPress={() => verCodigo(x)}>Ver código</Button> : <Button size="sm" icone={KeyRound} onPress={() => gerarCodigo(x)}>Gerar código</Button>)}
-                  {!admin && x.ativo && !x.espelho && !espelhos.some((e) => e.espelho === x.mat) && <Button size="sm" variant="secondary" icone={Eye} onPress={() => criarEspelho(x)}>Criar espelho</Button>}
+                  {!admin && x.ativo && !espelhos.length && <Button size="sm" variant="secondary" icone={Eye} onPress={() => criarEspelho(x)}>Criar espelho</Button>}
                   {fixo ? (
                     s !== "aguardando" && <span className="pequeno muted" title="Os administradores dev e implantação não são bloqueados nem têm a senha resetada pela tela.">Protegido</span>
                   ) : (
                     <>
                       {s === "ativo" && <Button size="sm" variant="secondary" icone={RotateCcw} onPress={() => comMotivo(`Resetar a senha de ${x.nome}`, "resetar", x.mat, x.nome, "A senha atual deixa de valer e a pessoa volta para “Aguardando 1º acesso”. Ela recebe um novo código para criar outra senha.")}>Resetar senha</Button>}
-                      {x.mat !== eu.mat && (x.ativo
+                      {x.espelho && <Button size="sm" variant="danger-soft" icone={Trash2} onPress={() => eliminarEspelho(x)}>Eliminar espelho</Button>}
+                      {x.mat !== eu.mat && (!x.espelho || !x.ativo) && (x.ativo
                         ? <Button size="sm" variant="danger-soft" icone={Ban} onPress={() => comMotivo(`Bloquear ${x.nome}`, "bloquear", x.mat, x.nome, "A pessoa perde o acesso na hora e é desconectada.", true)}>Bloquear</Button>
                         : <Button size="sm" variant="secondary" icone={LockOpen} onPress={() => comMotivo(`Desbloquear ${x.nome}`, "bloquear", x.mat, x.nome)}>Desbloquear</Button>)}
                     </>

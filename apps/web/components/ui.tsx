@@ -400,7 +400,7 @@ export const Vazio = ({ children, icone: Ic = Inbox }: { children: ReactNode; ic
 
 /** No computador é uma tabela; no celular cada linha vira um cartão com os rótulos ao lado, sem rolagem lateral.
  *  Tem busca (acima de 8 linhas) e ordenação ao tocar no título da coluna. */
-export function Tabela({ cab, linhas, vazio = "Nada encontrado.", pagina = 100, busca }: { cab: ReactNode[]; linhas: { key: string; cel: ReactNode[] }[]; vazio?: string; pagina?: number; busca?: boolean }) {
+export function Tabela({ cab, linhas, vazio = "Nada encontrado.", pagina = 100, busca }: { cab: ReactNode[]; linhas: { key: string; cel: ReactNode[]; classe?: string; /** Fica no topo mesmo quando a lista é reordenada. */ fixa?: boolean }[]; vazio?: string; pagina?: number; busca?: boolean }) {
   const [max, setMax] = useState(pagina);
   const [q, setQ] = useState("");
   const [ord, setOrd] = useState<{ col: number; desc: boolean } | null>(null);
@@ -410,7 +410,7 @@ export function Tabela({ cab, linhas, vazio = "Nada encontrado.", pagina = 100, 
     let r = linhas.map((_, i) => i);
     const t = semAcento(q.trim());
     if (t) r = r.filter((i) => semAcento(textos[i]!.join(" ")).includes(t));
-    if (ord) r.sort((x, y) => textos[x]![ord.col]!.localeCompare(textos[y]![ord.col]!, "pt-BR", { numeric: true }) * (ord.desc ? -1 : 1));
+    if (ord) r.sort((x, y) => Number(!!linhas[y]!.fixa) - Number(!!linhas[x]!.fixa) || textos[x]![ord.col]!.localeCompare(textos[y]![ord.col]!, "pt-BR", { numeric: true }) * (ord.desc ? -1 : 1));
     return r;
   }, [linhas, textos, q, ord]);
   if (!linhas.length) return <Vazio>{vazio}</Vazio>;
@@ -444,7 +444,7 @@ export function Tabela({ cab, linhas, vazio = "Nada encontrado.", pagina = 100, 
           </thead>
           <tbody>
             {idx.slice(0, max).map((i) => (
-              <tr key={linhas[i]!.key}>{linhas[i]!.cel.map((c, k) => <td key={k} data-label={typeof cab[k] === "string" ? cab[k] : ""}>{c}</td>)}</tr>
+              <tr key={linhas[i]!.key} className={linhas[i]!.classe}>{linhas[i]!.cel.map((c, k) => <td key={k} data-label={typeof cab[k] === "string" ? cab[k] : ""}>{c}</td>)}</tr>
             ))}
           </tbody>
         </table>
