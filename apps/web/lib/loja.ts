@@ -5,7 +5,7 @@ import Dexie, { type EntityTable } from "dexie";
 import { useSyncExternalStore } from "react";
 
 type Acessos = Record<string, { ativado: boolean; tentativas: number; temCodigo?: boolean }>;
-type Foto = { eu: string; estado: Estado; acessos?: Acessos };
+type Foto = { eu: string; estado: Estado; acessos?: Acessos; /** Acesso espelho: vê como `eu`, sem gravar. */ espelho?: boolean; espelhos?: Usuario[] };
 export type Envio = { seq?: number; id: string; mat: string; acao: Acao; erro?: string };
 
 const db = new Dexie("estatistica-v2") as Dexie & {
@@ -19,6 +19,8 @@ export type Loja = {
   eu: Usuario | null;
   estado: Estado | null;
   acessos?: Acessos;
+  espelho?: boolean;
+  espelhos?: Usuario[];
   hoje: string;
   pendentes: number;
   rejeitadas: Envio[];
@@ -66,13 +68,16 @@ const ambiente = () => ({ hoje: hojeSP(), agora: agoraSP(), id: () => crypto.ran
 async function comPendentes(foto: Foto) {
   const estado = structuredClone(foto.estado);
   const u = estado.usuarios.find((x) => x.mat === foto.eu);
-  const fila = await db.fila.where("mat").equals(foto.eu).sortBy("seq");
+  // A fila deste aparelho é da pessoa espelhada, não de quem está consultando.
+  const fila = foto.espelho ? [] : await db.fila.where("mat").equals(foto.eu).sortBy("seq");
   if (u) for (const e of fila) if (!e.erro) executar(estado, u, e.acao, ambiente());
   definir({
     situacao: "dentro",
     eu: u ?? null,
     estado,
     acessos: foto.acessos,
+    espelho: foto.espelho,
+    espelhos: foto.espelhos,
     hoje: hojeSP(),
     pendentes: fila.filter((e) => !e.erro).length,
     rejeitadas: fila.filter((e) => e.erro),
@@ -94,7 +99,7 @@ export function sincronizar(): Promise<void> {
     try {
       for (;;) {
         deNovo = false;
-        if (!base || !navigator.onLine) return;
+        if (!base || base.espelho || !navigator.onLine) return;
         const proximo = (await db.fila.where("mat").equals(base.eu).sortBy("seq")).find((e) => !e.erro);
         if (!proximo) {
           if (deNovo) continue;
@@ -168,6 +173,11 @@ export type Retorno = { erro?: string; msg?: string; codigos?: { mat: string; no
 /** Executa uma ação. As de campo funcionam sem sinal; as demais precisam de conexão. */
 export async function agir(acao: Acao, silencioso = false): Promise<Retorno> {
   if (!base || !loja.estado || !loja.eu) return { erro: "Sessão encerrada." };
+  if (base.espelho) {
+    const erro = "Acesso espelho: só consulta. Nada foi alterado.";
+    if (!silencioso) avisar(erro, "alerta");
+    return { erro };
+  }
   let r: Retorno;
   if (ACOES_OFFLINE.includes(acao.tipo)) {
     const teste = structuredClone(loja.estado);

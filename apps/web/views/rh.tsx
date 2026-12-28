@@ -224,13 +224,14 @@ async function acaoUsuario(corpo: Record<string, string>) {
 
 type Acessos = Record<string, { ativado: boolean; tentativas: number; temCodigo?: boolean }>;
 
-export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?: Acessos }) {
+export function Usuarios({ st, u: eu, hoje, ordem, acessos, espelhos = [] }: Tela & { acessos?: Acessos; espelhos?: Usuario[] }) {
+  const usuarios = [...st.usuarios, ...espelhos];
   const [q, setQ] = useState("");
   const [sit, setSit] = useState("todos");
   const [modo, setModo] = useState(false);
   const [sel, setSel] = useState<string[]>([]);
   const situacao = (x: Usuario) => (!x.ativo ? "bloqueado" : acessos?.[x.mat]?.ativado ? "ativo" : "aguardando");
-  const contar = (s: string) => st.usuarios.filter((x) => s === "todos" || situacao(x) === s).length;
+  const contar = (s: string) => usuarios.filter((x) => s === "todos" || situacao(x) === s).length;
   const novo = () =>
     abrirJanela({
       titulo: "Novo usuário",
@@ -259,6 +260,17 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?:
         return r;
       },
     });
+  const criarEspelho = (x: Usuario) =>
+    abrirJanela({
+      titulo: `Criar acesso espelho de ${x.nome}?`,
+      corpo: <p>Quem entrar com ele vê as mesmas telas e os mesmos dados reais desta pessoa, mas não consegue gravar nada. Bloqueie o espelho quando o teste terminar.</p>,
+      ok: "Criar espelho",
+      aoConfirmar: async () => {
+        const r = await acaoUsuario({ op: "espelho", mat: x.mat });
+        if (r.codigo) mostrarCodigo(`Espelho de ${x.nome}`, `99${x.mat}`, r.codigo);
+        return r;
+      },
+    });
   /** Primeiro código: gera direto, sem pedir motivo. */
   const gerarCodigo = async (x: Usuario) => {
     const r = await acaoUsuario({ op: "codigo", mat: x.mat });
@@ -281,7 +293,7 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?:
     });
   /** Quem pode entrar no lote: ainda sem senha, ativo e não administrador. */
   const elegivel = (x: Usuario) => !ehAdmin(x) && situacao(x) === "aguardando";
-  const elegiveis = st.usuarios.filter(elegivel);
+  const elegiveis = usuarios.filter(elegivel);
   const marcar = (mat: string, v: boolean) => setSel((l) => (v ? [...new Set([...l, mat])] : l.filter((m) => m !== mat)));
   const sair = () => (setModo(false), setSel([]));
   async function gerarLote() {
@@ -297,7 +309,7 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?:
       avisar("Sem conexão. Esta ação precisa de internet.", "bad");
     }
   }
-  const lista = st.usuarios.filter((x) => buscaCasa(x.mat, x.nome, q) && (sit === "todos" || situacao(x) === sit)).sort(cmpUsuario(ordem));
+  const lista = usuarios.filter((x) => buscaCasa(x.mat, x.nome, q) && (sit === "todos" || situacao(x) === sit)).sort(cmpUsuario(ordem));
   return (
     <>
       <Titulo sub="Acesso por matrícula e senha. O primeiro acesso usa um código entregue pelo RH. Administradores aparecem primeiro." acao={<div className="flex flex-wrap gap-2"><Button variant="secondary" icone={IcLista} onPress={() => (modo ? sair() : setModo(true))}>{modo ? "Cancelar seleção" : "Gerar vários códigos"}</Button><Button onPress={novo}>Novo usuário</Button></div>}>Usuários e permissões</Titulo>
@@ -318,8 +330,9 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?:
           cab={[...(modo ? [""] : []), "Matrícula", "Nome", "Perfil", "Lotes", "Situação", "Último acesso", ""]}
           linhas={lista.map((x) => {
             const admin = ehAdmin(x);
+            const dono = (x.espelho && st.usuarios.find((y) => y.mat === x.espelho)) || x;
             const fixo = ehIntocavel(x);
-            const lotes = admin ? "Todos" : consultaGer(x) ? "Todos (consulta)" : (x.perfil === "FISCAL" ? lotesFiscal(st, x, hoje) : lotesEnc(st, x, hoje)).map((l) => l.id).join(", ") || "—";
+            const lotes = admin ? "Todos" : consultaGer(x) ? "Todos (consulta)" : (x.perfil === "FISCAL" ? lotesFiscal(st, dono, hoje) : lotesEnc(st, dono, hoje)).map((l) => l.id).join(", ") || "—";
             const a = acessos?.[x.mat];
             const s = situacao(x);
             return {
@@ -328,13 +341,14 @@ export function Usuarios({ st, u: eu, hoje, ordem, acessos }: Tela & { acessos?:
                 ...(modo ? [elegivel(x) ? <Marca key="m" rotulo={`Selecionar ${x.nome}`} marcado={sel.includes(x.mat)} onChange={(v) => marcar(x.mat, v)} /> : <span key="m" className="pequeno muted" title={ehAdmin(x) ? "Administrador" : "Já criou a senha ou está bloqueado"}>—</span>] : []),
                 x.mat,
                 x.nome,
-                admin ? <span key="p" className="inline-flex items-center gap-1.5"><ShieldCheck size={15} aria-hidden /> Administrador</span> : ROT_PERFIL[x.perfil],
+                admin ? <span key="p" className="inline-flex items-center gap-1.5"><ShieldCheck size={15} aria-hidden /> Administrador</span> : x.espelho ? `${ROT_PERFIL[x.perfil]} (só consulta)` : ROT_PERFIL[x.perfil],
                 <div key="l" className="max-w-48 text-xs">{lotes}</div>,
                 s === "bloqueado" ? <Etiqueta key="s" tom="bad">Bloqueado</Etiqueta> : s === "ativo" ? <Etiqueta key="s" tom="ok">Ativo</Etiqueta> : <Etiqueta key="s" tom="alerta">Aguardando 1º acesso</Etiqueta>,
                 x.ultimo ? fmtEm(x.ultimo) : "—",
                 <div key="b" className="acoes-usuario">
                   {(a?.tentativas ?? 0) >= st.config.tentativas1 && <Button size="sm" icone={Unlock} onPress={() => comMotivo(`Liberar tentativas de ${x.nome}`, "liberar", x.mat, x.nome)}>Liberar tentativas</Button>}
                   {s === "aguardando" && (a?.temCodigo ? <Button size="sm" variant="secondary" icone={Eye} onPress={() => verCodigo(x)}>Ver código</Button> : <Button size="sm" icone={KeyRound} onPress={() => gerarCodigo(x)}>Gerar código</Button>)}
+                  {!admin && x.ativo && !x.espelho && !espelhos.some((e) => e.espelho === x.mat) && <Button size="sm" variant="secondary" icone={Eye} onPress={() => criarEspelho(x)}>Criar espelho</Button>}
                   {fixo ? (
                     s !== "aguardando" && <span className="pequeno muted" title="Os administradores dev e implantação não são bloqueados nem têm a senha resetada pela tela.">Protegido</span>
                   ) : (
@@ -556,6 +570,7 @@ export function Notificacoes(t: Tela) {
   const abrir = (id: string, key: string) => {
     void agir({ tipo: "notif.ler", id }, true);
     if (key.startsWith("com:")) return ir("com-ver", { id: key.slice(4) });
+    if (key.startsWith("EXP|")) return ir("r-exper");
     const e = st.est[key];
     if (!e) return;
     if (u.perfil === "RH") return ir("r-conferir", { k: key });
@@ -574,9 +589,9 @@ export function Notificacoes(t: Tela) {
         {l.length ? (
           <ul className="flex flex-col gap-1">
             {l.map((n) => (
-              <li key={n.id} className={`flex items-center justify-between gap-3 rounded-2xl p-3 text-sm ${n.lida ? "" : "bg-sky-50"}`}>
+              <li key={n.id} className={`flex items-center justify-between gap-3 rounded-2xl p-3 text-sm ${n.lida ? "" : "bg-[var(--info-bg)]"}`}>
                 <div><p className={n.lida ? "" : "font-medium"}>{n.txt}</p><p className="text-xs text-muted">{fmtEm(n.em)}</p></div>
-                {n.key && <Button size="sm" variant="tertiary" onPress={() => abrir(n.id, n.key!)}>Abrir</Button>}
+                {n.key && <Button size="sm" variant="tertiary" className="shrink-0" onPress={() => abrir(n.id, n.key!)}>Abrir</Button>}
               </li>
             ))}
           </ul>

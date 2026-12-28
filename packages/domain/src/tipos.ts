@@ -1,6 +1,6 @@
 export type Perfil = "RH" | "SUPERVISOR" | "GERENCIA" | "ENCARREGADO" | "FISCAL";
 
-export type Usuario = { mat: string; nome: string; perfil: Perfil; ativo: boolean; ultimo?: string };
+export type Usuario = { mat: string; nome: string; perfil: Perfil; ativo: boolean; ultimo?: string; /** Matrícula de quem este acesso espelha: vê o mesmo que a pessoa, sem poder gravar nada. */ espelho?: string };
 export type Lote = { id: string; nome: string; unidade?: string; unidadeNome?: string; fiscal: string; enc: string; coord: string; /** Responsáveis por vigência; ausente = nunca mudou desde o início do histórico. */ resp?: Responsaveis[]; /** Grupo de pessoas direcionadas a um Coordenador, que preenche e envia direto ao RH. */ dir?: boolean };
 /** `ini` vazio = situação de antes do histórico. */
 export type Responsaveis = { ini: string; fiscal: string; enc: string; coord: string; por?: string; em?: string; motivo?: string };

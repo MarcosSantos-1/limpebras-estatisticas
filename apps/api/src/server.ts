@@ -67,7 +67,7 @@ function escrever<T>(fn: (tx: Executor) => Promise<T>) {
 const diasSessao = (p: Perfil) => (p === "RH" ? 0.5 : 30);
 async function abrirSessao(res: FastifyReply, u: Usuario) {
   const token = randomBytes(32).toString("base64url");
-  const expira = new Date(Date.now() + diasSessao(u.perfil) * 864e5);
+  const expira = new Date(Date.now() + (u.espelho ? 0.5 : diasSessao(u.perfil)) * 864e5);
   await db.insert(sessoes).values({ token: sha256(token), mat: u.mat, expira });
   await db.delete(sessoes).where(lt(sessoes.expira, new Date()));
   res.setCookie("sid", token, { path: "/", httpOnly: true, sameSite: "lax", secure: producao, expires: expira });
@@ -79,6 +79,9 @@ async function quem(req: FastifyRequest, st: Estado, exec: Executor = db): Promi
   if (!s || s.expira < new Date()) return null;
   return st.usuarios.find((u) => u.mat === s.mat && u.ativo) ?? null;
 }
+/** O acesso espelho vê pelos olhos de outra pessoa; os demais, pelos próprios. */
+const olhosDe = (st: Estado, u: Usuario | null) => (u?.espelho ? (st.usuarios.find((x) => x.mat === u.espelho && x.ativo && !x.espelho) ?? null) : u);
+const SO_CONSULTA = "Acesso espelho: só consulta. Nada foi alterado.";
 
 async function bloqueado(mat: string) {
   const [c] = await db.select().from(credenciais).where(eq(credenciais.mat, mat));
@@ -151,8 +154,9 @@ app.get("/estado", async (req, res) => {
     void avisarExperiencia().catch((e) => app.log.error(e));
   }
   const st = await carregarEstado(db);
-  const u = await quem(req, st);
-  if (!u) return recusar(res, 401, "Sessão encerrada.");
+  const logado = await quem(req, st);
+  const u = olhosDe(st, logado);
+  if (!logado || !u) return recusar(res, 401, "Sessão encerrada.");
   const visao = recortar(st, u, hojeSP());
   visao.notif = await db
     .select({ id: notificacoes.id, para: notificacoes.para, em: notificacoes.em, txt: notificacoes.txt, key: notificacoes.key, lida: notificacoes.lida })
@@ -167,7 +171,7 @@ app.get("/estado", async (req, res) => {
     acessos = Object.fromEntries((await db.select().from(credenciais)).map((c) => [c.mat, { ativado: !!c.senha, tentativas: c.tentativas, temCodigo: !!c.codigoVisivel }]));
   }
   res.header("cache-control", "no-store");
-  return { eu: u.mat, estado: visao, acessos };
+  return { eu: u.mat, estado: visao, acessos, espelho: !!logado.espelho, espelhos: u.perfil === "RH" ? st.usuarios.filter((x) => x.espelho) : undefined };
 });
 
 /** Lançamentos completos de um período antigo (o aparelho só guarda os últimos 100 dias). Só RH. */
@@ -204,6 +208,9 @@ app.post("/acao", { bodyLimit: 4 * 1024 * 1024 }, async (req, res) => {
     const st = await carregarEstado(tx);
     const u = await quem(req, st, tx);
     if (!u) return { status: 401, corpo: { erro: "Sessão encerrada." } };
+    if (u.espelho) return { status: 403, corpo: { erro: SO_CONSULTA } };
+    // Fora do estado antes da fotografia: as regras não enxergam os espelhos, e eles não são tocados na gravação.
+    st.usuarios = st.usuarios.filter((x) => !x.espelho);
     const [feita] = await tx.select().from(acoesAplicadas).where(and(eq(acoesAplicadas.id, b.data.id), eq(acoesAplicadas.mat, u.mat)));
     if (feita) return { status: 200, corpo: feita.resultado };
 
@@ -260,6 +267,7 @@ async function gerarCodigo(exec: Executor, mat: string) {
 const PERFIS = ["FISCAL", "ENCARREGADO", "SUPERVISOR", "GERENCIA", "RH"] as const;
 const corpoUsuario = z.discriminatedUnion("op", [
   z.object({ op: z.literal("novo"), mat: z.string().regex(/^\d{1,10}$/, "A matrícula deve ter só números."), nome: z.string().trim().min(5, "Informe o nome completo.").max(120), perfil: z.enum(PERFIS) }),
+  z.object({ op: z.literal("espelho"), mat: z.string() }),
   z.object({ op: z.literal("codigo"), mat: z.string(), motivo: z.string().trim().max(300).optional() }),
   z.object({ op: z.literal("ver"), mat: z.string() }),
   z.object({ op: z.literal("lote"), mats: z.array(z.string().max(12)).min(1).max(200) }),
@@ -300,6 +308,15 @@ app.post("/usuarios", async (req, res) => {
       return { status: 200, corpo: { msg: "Usuário criado.", codigo: await gerarCodigo(tx, d.mat) } };
     }
     if (!alvo) return { status: 404, corpo: { erro: "Usuário não encontrado." } };
+    if (d.op === "espelho") {
+      if (alvo.espelho || !alvo.ativo || ehAdmin(alvo)) return { status: 422, corpo: { erro: "O espelho só pode ser criado para um usuário ativo que não seja administrador." } };
+      const mat = `99${alvo.mat}`;
+      if (st.usuarios.some((x) => x.mat === mat)) return { status: 422, corpo: { erro: `Já existe um usuário com a matrícula ${mat}.` } };
+      const novo: Usuario = { mat, nome: `Espelho de ${alvo.nome}`, perfil: alvo.perfil, ativo: true, espelho: alvo.mat };
+      await gravarDocumentos(tx, [{ colecao: "usuarios", id: mat, json: JSON.stringify(novo) }]);
+      await registrar(tx, eu.mat, "Criou acesso espelho (só consulta)", `Usuário ${mat}`, `Vê como ${alvo.mat}`);
+      return { status: 200, corpo: { msg: "Acesso espelho criado.", mat, codigo: await gerarCodigo(tx, mat) } };
+    }
     // Só os administradores dev e implantação não são bloqueados nem têm a senha resetada; o código só vale para quem ainda não ativou (a checagem abaixo).
     const protegido = ehIntocavel(alvo) && ["resetar", "bloquear"].includes(d.op);
     if (protegido) return { status: 403, corpo: { erro: "Os administradores “dev” e “implantação” não podem ser bloqueados nem ter a senha resetada pela tela. Se perderem o acesso, use o comando de acessos no servidor." } };
@@ -422,6 +439,7 @@ app.post("/push/assinar", async (req, res) => {
   const b = corpoPush.safeParse(req.body);
   const u = await quem(req, await carregarEstado(db));
   if (!u) return recusar(res, 401, "Sessão encerrada.");
+  if (u.espelho) return recusar(res, 403, SO_CONSULTA);
   if (!pushLigado) return recusar(res, 503, "Avisos no aparelho ainda não foram configurados no servidor.");
   if (!b.success) return recusar(res, 400, "Assinatura inválida.");
   const v = { endpoint: b.data.endpoint, mat: u.mat, p256dh: b.data.keys.p256dh, auth: b.data.keys.auth, agente: String(req.headers["user-agent"] ?? "").slice(0, 200) };
@@ -450,6 +468,7 @@ app.post("/anexos", { bodyLimit: 15 * 1024 * 1024 }, async (req, res) => {
   const st = await carregarEstado(db);
   const u = await quem(req, st);
   if (!u || u.perfil === "FISCAL") return recusar(res, 403, "Seu perfil não envia anexos.");
+  if (u.espelho) return recusar(res, 403, SO_CONSULTA);
   if (!arquivos) return recusar(res, 503, "Armazenamento de anexos não configurado.");
   const b = corpoAnexo.safeParse(req.body);
   if (!b.success) return recusar(res, 400, "Arquivo inválido ou grande demais.");
@@ -470,7 +489,7 @@ app.post("/anexos", { bodyLimit: 15 * 1024 * 1024 }, async (req, res) => {
 
 app.get<{ Params: { com: string; anexo: string } }>("/anexos/:com/:anexo", async (req, res) => {
   const st = await carregarEstado(db);
-  const u = await quem(req, st);
+  const u = olhosDe(st, await quem(req, st));
   const c = st.com.find((x) => x.id === req.params.com);
   const a = c?.anexos.find((x) => x.id === req.params.anexo);
   if (!u || !comPodeVer(u, c) || !a || !arquivos) return recusar(res, 404, "Arquivo não encontrado ou sem permissão.");

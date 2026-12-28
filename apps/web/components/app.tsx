@@ -388,6 +388,7 @@ function Estrutura({ loja }: { loja: Loja }) {
       </header>
 
       <main className="conteudo wrap gutter">
+        {loja.espelho && <Aviso tom="alerta"><b>Modo consulta.</b> Você está vendo o sistema como {u.nome}. Os dados são reais, e nenhuma alteração é gravada.</Aviso>}
         {!online && <Aviso tom="alerta">Sem sinal. Você pode preencher e aprovar; o envio acontece sozinho quando a conexão voltar.</Aviso>}
         {loja.rejeitadas.map((r) => (
           <Aviso key={r.seq} tom="bad">
@@ -395,8 +396,8 @@ function Estrutura({ loja }: { loja: Loja }) {
             <button className="ml-2 underline" onClick={() => void descartarRejeitada(r.seq!)}>Entendi, descartar</button>
           </Aviso>
         ))}
-        {v === itens[0]!.id && <ConviteAvisos />}
-        {v === "r-usuarios" ? <Usuarios {...t} acessos={loja.acessos} /> : Vista && <Vista key={v} {...t} />}
+        {v === itens[0]!.id && !loja.espelho && <ConviteAvisos />}
+        {v === "r-usuarios" ? <Usuarios {...t} acessos={loja.acessos} espelhos={loja.espelhos} /> : Vista && <Vista key={v} {...t} />}
       </main>
 
       <nav className="barra-app" aria-label="Menu principal">

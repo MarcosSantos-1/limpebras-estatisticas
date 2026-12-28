@@ -38,8 +38,8 @@ export function recortar(st: Estado, u: Usuario, hoje: string): Estado {
 
   return {
     ...st,
-    // Último acesso é informação só do RH.
-    usuarios: u.perfil === "RH" ? st.usuarios : st.usuarios.map(({ ultimo: _, ...x }) => x),
+    // Último acesso é informação só do RH. Acessos espelho não entram: não podem ser escolhidos em lotes, comunicados etc.
+    usuarios: u.perfil === "RH" ? st.usuarios.filter((x) => !x.espelho) : st.usuarios.filter((x) => !x.espelho).map(({ ultimo: _, ...x }) => x),
     lotes,
     colab,
     ferias: meu(st.ferias),
