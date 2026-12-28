@@ -1,11 +1,12 @@
 import { fmt, fmtL } from "./datas.ts";
-import { comCod, comLembrar, comLer, comValidarEnvio, type EnvioComunicado } from "./comunicados.ts";
+import { atualizarDesligado, cancelarAfastamento, criarAfastamento, desligar, mudarStatus, registrarRetorno, type NovoAfastamento } from "./efeitos.ts";
+import { comApagar, comCod, comLembrar, comLer, comValidarEnvio, type EnvioComunicado } from "./comunicados.ts";
 import { IMPORTADORES, analisarPlanilha, validarRelatorio, type Relatorio, type TipoImport } from "./importacao.ts";
 import {
-  STATUS, TEXTO_CONSEC_RH, alertasDia, aplicarAusenciasCadastradas, atestadoDe, bloqueioEnvio, casosConsecutivos, chaveDia, codigo, colab, colabsLote,
-  coordResp, encarregadosDe, est, feriado, feriasDe, fiscaisDe, limparIndice, lote, lotesEnc, nomeU, podeEncDecidir, podeFiscalEditar, problemas, rhs, usuario,
+  TEXTO_CONSEC_RH, TXT_FJ, alertasDia, aplicarAusenciasCadastradas, atestadoDe, bloqueioEnvio, casosConsecutivos, chaveDia, codigo, codigoFixo, colab, colabsDia,
+  coordResp, dataValida, encarregadosDe, est, feriado, feriasDe, fiscaisDe, lancavel, limparIndice, lote, lotesCoordResp, lotesEnc, nomeU, podeEncDecidir, podeFiscalEditar, problemas, rhs, usuario,
 } from "./regras.ts";
-import type { Anexo, Estado, Feriado, Estatistica, Itens, Reembolso, StatusDia, StatusReemb, Usuario } from "./tipos.ts";
+import type { Anexo, Estado, Feriado, Estatistica, Itens, Reembolso, StatusReemb, Usuario } from "./tipos.ts";
 
 export type Acao =
   | { tipo: "estatistica.salvar"; lote: string; data: string; itens: Itens }
@@ -22,10 +23,15 @@ export type Acao =
   | { tipo: "reemb.valor"; id: string; valor: string }
   | { tipo: "reemb.finalizar"; id: string; resultado?: string }
   | { tipo: "reemb.observar"; id: string; texto: string }
+  | { tipo: "reemb.reabrir"; id: string; motivo: string }
+  | { tipo: "comunicado.apagar"; id: string }
   | { tipo: "acomp.contato"; key: string; meio: string; conseguiu: string; motivo: string }
   | { tipo: "acomp.finalizar"; key: string; encerramento: string; motivo: string }
   | { tipo: "notif.ler"; id?: string }
-  | { tipo: "colab.editar"; mat: string; cargo: string; lote: string; ativo: boolean; motivo: string }
+  | { tipo: "colab.editar"; mat: string; cargo: string; lote: string; ativo: boolean; motivo: string; admissao?: string; /** Vazio desfaz o desligamento; ausente não mexe. */ desligado?: string }
+  | ({ tipo: "afast.criar" } & NovoAfastamento)
+  | { tipo: "afast.retorno"; id: string; retorno: string }
+  | { tipo: "afast.cancelar"; id: string; motivo: string }
   | { tipo: "lote.responsaveis"; id: string; fiscal: string; enc: string; motivo: string }
   | { tipo: "lote.coord"; ids: string[]; coord: string; motivo: string }
   | { tipo: "ferias.criar"; mat: string; ini: string; fim: string }
@@ -71,17 +77,11 @@ export function contexto(st: Estado, u: Usuario, amb: Ambiente): Contexto {
 
 const erro = (e: string): Resultado => ({ erro: e });
 const ok = (msg: string): Resultado => ({ msg });
-const curto = (s?: string) => (s ?? "").trim().length < 10;
+/** Textos obrigatórios não têm mínimo de caracteres: só não podem ficar em branco. */
+const vazio = (s?: string) => !(s ?? "").trim();
 const SEM_PERMISSAO = "Seu perfil não pode fazer isto.";
-const MOTIVO_CURTO = "Escreva o motivo com pelo menos 10 caracteres.";
+const SEM_MOTIVO = "Escreva o motivo.";
 const DIA_FECHADO = "Este dia não pode mais ser alterado (já enviado, finalizado, futuro ou fora do seu lote).";
-
-function mudarStatus(c: Contexto, e: Estatistica, para: StatusDia, acao: string, extra: { motivo?: string; det?: string } = {}) {
-  const de = e.status;
-  e.status = para;
-  e.hist.push({ em: c.agora, por: c.u.mat, acao, para, ...extra });
-  c.aud(acao, `Estatística lote ${e.lote} de ${fmtL(e.data)}`, STATUS[de]!.t, STATUS[para]!.t, extra.motivo ?? "");
-}
 
 const garantirEst = (st: Estado, l: string, d: string): Estatistica => (st.est[chaveDia(l, d)] ??= { lote: l, data: d, status: "RASCUNHO", itens: {}, hist: [], salvo: null });
 
@@ -102,9 +102,9 @@ function verificarAvisos(c: Contexto, loteId: string, d: string) {
   }
 }
 
-/** Grava os lançamentos recebidos, respeitando férias, situações ativas e os colaboradores do lote. */
+/** Grava os lançamentos recebidos, respeitando as situações do cadastro do RH, as opções ativas e quem está no quadro no dia. */
 function gravarItens(c: Contexto, e: Estatistica, novos: Itens) {
-  for (const col of colabsLote(c.st, e.lote)) {
+  for (const col of colabsDia(c.st, e.lote, e.data)) {
     const novo = novos[col.mat];
     if (!novo) continue;
     const antigo = e.itens[col.mat];
@@ -113,12 +113,13 @@ function gravarItens(c: Contexto, e: Estatistica, novos: Itens) {
       if (novo.c && novo.c !== "FE") c.aud("Tentativa de lançamento em férias (bloqueada)", `Colaborador ${col.mat} em ${fmtL(e.data)}`, "FE", `tentou ${novo.c}`, `Férias de ${fmtL(f.ini)} a ${fmtL(f.fim)}`);
       continue;
     }
+    if (codigoFixo(c.st, col, e.data, antigo)) continue;
     if (!novo.c) {
       delete e.itens[col.mat];
       continue;
     }
     const cd = codigo(c.st, novo.c);
-    if (!cd || !cd.ativo || novo.c === "FE") continue;
+    if (!cd || !lancavel(cd)) continue;
     const h = cd.horario && /^\d{2}:\d{2}$/.test(novo.h ?? "") ? novo.h : "";
     const j = (novo.j ?? "").slice(0, 255);
     const igual = antigo && antigo.c === novo.c && (antigo.h ?? "") === h && (antigo.j ?? "") === j;
@@ -149,19 +150,19 @@ function massa(c: Contexto, a: { lote: string; data: string; cod: string }): Res
   const L = editavel(c, a.lote, a.data);
   if (!L) return erro(DIA_FECHADO);
   const cd = codigo(c.st, a.cod);
-  if (!cd?.ativo || a.cod === "FE") return erro("Situação indisponível.");
-  const cols = colabsLote(c.st, L.id);
-  const alvo = cols.filter((x) => !feriasDe(c.st, x.mat, a.data) && !atestadoDe(c.st, x.mat, a.data));
-  const ign = cols.length - alvo.length;
+  if (!cd || !lancavel(cd)) return erro("Situação indisponível.");
+  const cols = colabsDia(c.st, L.id, a.data);
   const e = garantirEst(c.st, L.id, a.data);
+  const alvo = cols.filter((x) => !codigoFixo(c.st, x, a.data, e.itens[x.mat]) && !atestadoDe(c.st, x.mat, a.data));
+  const ign = cols.length - alvo.length;
   for (const x of alvo) e.itens[x.mat] = { c: a.cod };
   aplicarAusenciasCadastradas(c.st, L.id, a.data, e.itens);
   e.salvo = c.agora;
-  const extra = ign ? `; ${ign} ignorado(s) por férias ou atestado` : "";
+  const extra = ign ? `; ${ign} ignorado(s) por férias, afastamento ou atestado` : "";
   e.hist.push({ em: c.agora, por: c.u.mat, acao: "Aplicação em massa", det: `${a.cod} · ${cd.nome} aplicado a ${alvo.length} colaborador(es)${extra}` });
   c.aud("Aplicação em massa", `Lote ${L.id} em ${fmtL(a.data)}`, "", `${a.cod} para ${alvo.length} colaboradores${extra}`);
   verificarAvisos(c, L.id, a.data);
-  return ok(`${cd.nome} aplicado a ${alvo.length} colaboradores. Revise as exceções.`);
+  return ok(`${cd.nome} aplicado a ${alvo.length} colaboradores. ${a.cod === "FJ" ? TXT_FJ : "Revise as exceções."}`);
 }
 
 function enviar(c: Contexto, a: { lote: string; data: string; itens: Itens }): Resultado {
@@ -209,7 +210,7 @@ function devolver(c: Contexto, a: Extract<Acao, { tipo: "estatistica.devolver" }
   const e = c.st.est[a.key];
   const L = e && lote(c.st, e.lote);
   if (!e || !L) return erro("Estatística não encontrada.");
-  if (curto(a.motivo)) return erro(MOTIVO_CURTO);
+  if (vazio(a.motivo)) return erro(SEM_MOTIVO);
   const motivo = a.motivo.trim();
   const quando = `Lote ${e.lote} de ${fmt(e.data)}`;
   if (c.u.perfil === "RH") {
@@ -248,7 +249,7 @@ function reabrir(c: Contexto, key: string, motivo: string): Resultado {
   const e = c.st.est[key];
   const L = e && lote(c.st, e.lote);
   if (!e || !L || e.status !== "FINALIZADA") return erro("Só uma estatística finalizada pode ser reaberta.");
-  if (curto(motivo)) return erro(MOTIVO_CURTO);
+  if (vazio(motivo)) return erro(SEM_MOTIVO);
   mudarStatus(c, e, "REABERTA", "Reabriu para ajuste", { motivo: motivo.trim() });
   c.notificar([...fiscaisDe(c.st, L, c.hoje), ...encarregadosDe(c.st, L, c.hoje)], `O RH reabriu a estatística do Lote ${e.lote} de ${fmt(e.data)}: ${motivo}`, key);
   return ok("Reaberta. O orientador foi avisado.");
@@ -256,7 +257,7 @@ function reabrir(c: Contexto, key: string, motivo: string): Resultado {
 
 export const ST_REEMB: Record<StatusReemb, { t: string; c: "info" | "alerta" | "ok" }> = {
   ENVIADA: { t: "Aguardando o Coordenador responsável", c: "info" },
-  DEVOLVIDA: { t: "Devolvida ao encarregado", c: "alerta" },
+  DEVOLVIDA: { t: "Devolvida para correção", c: "alerta" },
   AGUARDANDO_RH: { t: "Aprovada · com o RH", c: "info" },
   EM_ANALISE_RH: { t: "Em análise pelo RH", c: "info" },
   FINALIZADA: { t: "Finalizada pelo RH", c: "ok" },
@@ -269,18 +270,29 @@ function hR(c: Contexto, r: Reembolso, acao: string, para: StatusReemb, motivo =
   c.aud(`Reembolso: ${acao}`, `Reembolso #${r.num}`, "", ST_REEMB[para].t, motivo);
 }
 
+/** Quem solicita já é o Coordenador responsável: não há outra pessoa para aprovar, então segue ao RH sem autoaprovação. */
+function diretoAoRH(c: Contexto, r: Reembolso) {
+  hR(c, r, "Encaminhou ao RH", "AGUARDANDO_RH", "Solicitada pelo próprio Coordenador responsável (lote sem encarregado).");
+  c.notificar(rhs(c.st), `${c.u.nome} enviou o reembolso #${r.num} (Lote ${r.lote}, sem encarregado): aguardando o cálculo do RH.`);
+}
+
 function reembolso(c: Contexto, a: Extract<Acao, { tipo: `reemb.${string}` }>): Resultado {
   if (a.tipo === "reemb.criar") {
-    if (c.u.perfil !== "ENCARREGADO") return erro("Só o encarregado solicita reembolso.");
+    const meus = c.u.perfil === "ENCARREGADO" ? lotesEnc(c.st, c.u, c.hoje) : lotesCoordResp(c.st, c.u);
+    if (c.u.perfil !== "ENCARREGADO" && !meus.length) return erro("Só o encarregado solicita reembolso; no lote sem encarregado, o Coordenador responsável.");
     const col = colab(c.st, a.mat);
-    if (!col || !lotesEnc(c.st, c.u, c.hoje).some((l) => l.id === col.lote)) return erro("Matrícula fora dos seus lotes.");
+    if (!col || !meus.some((l) => l.id === col.lote)) return erro("Matrícula fora dos seus lotes.");
     if (!a.data || a.data > c.hoje) return erro("A data não pode ser futura.");
-    if (curto(a.motivo)) return erro("Descreva o motivo com pelo menos 10 caracteres.");
+    if (vazio(a.motivo)) return erro("Descreva o motivo.");
     const resp = coordResp(c.st, lote(c.st, col.lote));
     if (!resp) return erro(semResp(col.lote));
     const num = c.st.reemb.reduce((m, r) => Math.max(m, r.num), 0) + 1;
     const r: Reembolso = { id: `R${num}`, num, mat: a.mat, lote: col.lote, data: a.data, motivo: a.motivo.trim(), status: "ENVIADA", enc: c.u.mat, criado: c.agora, hist: [], valor: null };
     c.st.reemb.push(r);
+    if (resp === c.u.mat) {
+      diretoAoRH(c, r);
+      return ok(`Reembolso #${num} enviado ao RH.`);
+    }
     hR(c, r, "Enviou ao coordenador", "ENVIADA");
     c.notificar([resp], `${c.u.nome} enviou a solicitação de reembolso #${num} (${a.mat} ${col.nome}) para sua aprovação.`);
     return ok(`Reembolso #${num} enviado ao coordenador.`);
@@ -293,25 +305,30 @@ function reembolso(c: Contexto, a: Extract<Acao, { tipo: `reemb.${string}` }>): 
     case "reemb.aprovar":
       if (c.u.perfil !== "SUPERVISOR") return erro("Só o Coordenador responsável aprova nesta etapa.");
       if (r.status !== "ENVIADA") return erro("Solicitação fora desta etapa (já decidida).");
+      if (r.enc === c.u.mat) return erro("Você não pode aprovar a solicitação que você mesmo criou.");
       if (resp !== c.u.mat) return erro(resp ? `Só o Coordenador responsável pelo Lote ${r.lote} (${nomeU(c.st, resp)}) aprova este reembolso.` : semResp(r.lote));
       hR(c, r, "Aprovou (coordenador)", "AGUARDANDO_RH");
       c.notificar(rhs(c.st), `Reembolso #${r.num} aprovado pelo coordenador: aguardando o cálculo do RH.`);
       c.notificar([r.enc], `Seu reembolso #${r.num} foi aprovado e encaminhado ao RH.`);
       return ok("Aprovado e encaminhado ao RH.");
     case "reemb.devolver":
-      if (curto(a.motivo)) return erro(MOTIVO_CURTO);
-      if (c.u.perfil === "SUPERVISOR" && r.status === "ENVIADA" && resp === c.u.mat) hR(c, r, "Devolveu ao encarregado (coordenador)", "DEVOLVIDA", a.motivo);
-      else if (c.u.perfil === "RH" && comRH) hR(c, r, "RH solicitou correção ao encarregado", "DEVOLVIDA", a.motivo);
+      if (vazio(a.motivo)) return erro(SEM_MOTIVO);
+      if (c.u.perfil === "SUPERVISOR" && r.status === "ENVIADA" && resp === c.u.mat) hR(c, r, "Devolveu para correção (coordenador)", "DEVOLVIDA", a.motivo);
+      else if (c.u.perfil === "RH" && comRH) hR(c, r, "RH solicitou correção", "DEVOLVIDA", a.motivo);
       else return erro("Você não pode devolver esta solicitação nesta etapa.");
       c.notificar([r.enc], `Reembolso #${r.num} devolvido: ${a.motivo}`);
-      return ok("Devolvido ao encarregado.");
+      return ok("Devolvido para correção.");
     case "reemb.corrigir":
-      if (r.enc !== c.u.mat || r.status !== "DEVOLVIDA") return erro("Só o encarregado que solicitou corrige, e só quando devolvida.");
+      if (r.enc !== c.u.mat || r.status !== "DEVOLVIDA") return erro("Só quem solicitou corrige, e só quando devolvida.");
       if (!a.data || a.data > c.hoje) return erro("A data não pode ser futura.");
-      if (curto(a.motivo)) return erro("Descreva o motivo com pelo menos 10 caracteres.");
+      if (vazio(a.motivo)) return erro("Descreva o motivo.");
       if (!resp) return erro(semResp(r.lote));
       r.data = a.data;
       r.motivo = a.motivo.trim();
+      if (resp === c.u.mat) {
+        diretoAoRH(c, r);
+        return ok("Corrigido e reenviado ao RH.");
+      }
       hR(c, r, "Corrigiu e reenviou ao coordenador", "ENVIADA");
       c.notificar([resp], `Reembolso #${r.num} corrigido e reenviado.`);
       return ok("Corrigido e reenviado ao coordenador.");
@@ -333,9 +350,17 @@ function reembolso(c: Contexto, a: Extract<Acao, { tipo: `reemb.${string}` }>): 
       hR(c, r, "Finalizou", "FINALIZADA", a.resultado ?? "");
       c.notificar([r.enc], `Reembolso #${r.num} finalizado pelo RH.`);
       return ok("Reembolso finalizado.");
+    case "reemb.reabrir":
+      if (c.u.perfil !== "RH") return erro("Só o RH reabre um reembolso finalizado.");
+      if (r.status !== "FINALIZADA") return erro("Só um reembolso finalizado pode ser reaberto.");
+      if (r.enc === c.u.mat) return erro("Você não pode reabrir a solicitação que você mesmo criou.");
+      if (vazio(a.motivo)) return erro(SEM_MOTIVO);
+      hR(c, r, "Reabriu para nova análise", "EM_ANALISE_RH", a.motivo.trim());
+      c.notificar([r.enc], `O RH reabriu o reembolso #${r.num}, que está de novo em análise: ${a.motivo.trim()}`);
+      return ok("Reembolso reaberto. O valor foi mantido e quem solicitou foi avisado.");
     case "reemb.observar":
       if (c.u.perfil !== "GERENCIA") return erro("Só a Gerência registra observação de análise.");
-      if (a.texto.trim().length < 5) return erro("Escreva a observação (mínimo 5 caracteres).");
+      if (vazio(a.texto)) return erro("Escreva a observação.");
       hR(c, r, "Registrou observação de análise (Gerência)", r.status, a.texto.trim());
       return ok("Observação registrada.");
     default:
@@ -349,8 +374,9 @@ function acompanhamento(c: Contexto, a: Extract<Acao, { tipo: `acomp.${string}` 
   if (c.u.perfil !== "RH") return erro("Somente o RH registra o acompanhamento.");
   const caso = casosConsecutivos(c.st).find((x) => x.key === a.key);
   if (!caso) return erro("Caso não encontrado.");
-  if (curto(a.motivo)) return erro(MOTIVO_CURTO);
+  if (vazio(a.motivo)) return erro(SEM_MOTIVO);
   const f = (c.st.acomp[a.key] ??= { status: "ABERTO", eventos: [] });
+  if (f.status === "FINALIZADO") return erro("Acompanhamento finalizado: não recebe novos registros.");
   if (a.tipo === "acomp.contato") {
     f.status = "EM_ACOMPANHAMENTO";
     const t = `${a.meio} · Conseguiu falar? ${OPC_CONTATO.find((o) => o[0] === a.conseguiu)?.[1] ?? ""} · ${a.motivo.trim()}`;
@@ -359,13 +385,14 @@ function acompanhamento(c: Contexto, a: Extract<Acao, { tipo: `acomp.${string}` 
     return ok("Contato registrado.");
   }
   f.status = "FINALIZADO";
+  f.motivoFinal = a.encerramento;
   const t = `${a.encerramento} · ${a.motivo.trim()}`;
   f.eventos.push({ em: c.agora, por: c.u.mat, tipo: "Encerramento", texto: t });
   c.aud("Acompanhamento: finalizado", `Colaborador ${caso.mat}`, "", t);
   return ok("Acompanhamento finalizado.");
 }
 
-type AcaoRH = Extract<Acao, { tipo: `colab.${string}` | `lote.${string}` | `ferias.${string}` | `feriado.${string}` | `sub.${string}` | `codigo.${string}` | `config.${string}` | `importar.${string}` }>;
+type AcaoRH = Extract<Acao, { tipo: `colab.${string}` | `afast.${string}` | `lote.${string}` | `ferias.${string}` | `feriado.${string}` | `sub.${string}` | `codigo.${string}` | `config.${string}` | `importar.${string}` }>;
 
 function cadastro(c: Contexto, a: AcaoRH): Resultado {
   if (c.u.perfil !== "RH") return erro(SEM_PERMISSAO);
@@ -374,8 +401,12 @@ function cadastro(c: Contexto, a: AcaoRH): Resultado {
     case "colab.editar": {
       const x = colab(st, a.mat);
       if (!x) return erro("Colaborador não encontrado.");
-      if (curto(a.motivo)) return erro(MOTIVO_CURTO);
+      if (vazio(a.motivo)) return erro(SEM_MOTIVO);
       if (a.lote && !lote(st, a.lote)) return erro("Lote não cadastrado.");
+      if (a.admissao && !dataValida(a.admissao)) return erro("Data de admissão inválida.");
+      if (a.desligado && !dataValida(a.desligado)) return erro("Data de desligamento inválida.");
+      const adm = a.admissao || x.admissao;
+      if (a.desligado && adm && a.desligado < adm) return erro("O desligamento não pode ser antes da admissão.");
       const antes: string[] = [];
       const depois: string[] = [];
       for (const k of ["cargo", "lote", "ativo"] as const)
@@ -384,14 +415,27 @@ function cadastro(c: Contexto, a: AcaoRH): Resultado {
           depois.push(`${k}: ${a[k]}`);
           (x as Record<string, unknown>)[k] = a[k];
         }
+      const data = (d?: string) => (d ? fmtL(d) : "—");
+      if (a.admissao && a.admissao !== x.admissao) {
+        antes.push(`admissão: ${data(x.admissao)}`);
+        depois.push(`admissão: ${data(a.admissao)}`);
+        x.admissao = a.admissao;
+      }
+      const mudaDesl = a.desligado !== undefined && a.desligado !== (x.desligado ?? "");
+      if (mudaDesl) {
+        antes.push(`desligamento: ${data(x.desligado)}`);
+        depois.push(`desligamento: ${data(a.desligado)}`);
+        if (!a.desligado) delete x.desligado;
+      }
       if (!depois.length) return erro("Nenhum campo foi alterado.");
       c.aud("Alterou colaborador", `Colaborador ${a.mat}`, antes.join("; "), depois.join("; "), a.motivo);
-      return ok("Cadastro atualizado.");
+      const faltam = mudaDesl && a.desligado ? desligar(c, x, a.desligado) : x.desligado ? atualizarDesligado(c, x) : [];
+      return ok(x.desligado ? (faltam.length ? `Desligamento registrado. Sai do lote depois do envio de ${faltam.length} dia(s).` : "Desligamento registrado. Saiu do lote.") : "Cadastro atualizado.");
     }
     case "lote.responsaveis": {
       const L = lote(st, a.id);
       if (!L) return erro("Lote não encontrado.");
-      if (curto(a.motivo)) return erro(MOTIVO_CURTO);
+      if (vazio(a.motivo)) return erro(SEM_MOTIVO);
       if (usuario(st, a.fiscal)?.perfil !== "FISCAL") return erro("Escolha um orientador válido.");
       if (a.enc && usuario(st, a.enc)?.perfil !== "ENCARREGADO") return erro("Escolha um encarregado válido.");
       if (a.fiscal === L.fiscal && a.enc === L.enc) return erro("Nenhuma mudança.");
@@ -404,7 +448,7 @@ function cadastro(c: Contexto, a: AcaoRH): Resultado {
     case "lote.coord": {
       const novo = usuario(st, a.coord);
       if (!novo?.ativo || novo.perfil !== "SUPERVISOR") return erro("Escolha um usuário ativo com o perfil Coordenador.");
-      if (curto(a.motivo)) return erro("Informe a justificativa (mínimo 10 caracteres).");
+      if (vazio(a.motivo)) return erro("Informe a justificativa.");
       if (!a.ids.length) return erro("Selecione ao menos um lote.");
       let n = 0;
       for (const id of a.ids) {
@@ -419,6 +463,12 @@ function cadastro(c: Contexto, a: AcaoRH): Resultado {
       if (n) c.notificar([a.coord], `Você é o Coordenador responsável de ${n} lote(s): aprova os reembolsos e trata a estatística dos lotes sem encarregado.`);
       return ok(n ? `${novo.nome} é o Coordenador responsável de ${n} lote(s).` : "Nada mudou: os lotes já tinham esse responsável.");
     }
+    case "afast.criar":
+      return criarAfastamento(c, a);
+    case "afast.retorno":
+      return registrarRetorno(c, a.id, a.retorno);
+    case "afast.cancelar":
+      return vazio(a.motivo) ? erro(SEM_MOTIVO) : cancelarAfastamento(c, a.id, a.motivo);
     case "ferias.criar":
       if (!colab(st, a.mat) || !a.ini || !a.fim) return erro("Preencha colaborador, início e término.");
       if (a.fim < a.ini) return erro("O término precisa ser igual ou depois do início.");
@@ -429,7 +479,7 @@ function cadastro(c: Contexto, a: AcaoRH): Resultado {
     case "ferias.cancelar": {
       const f = st.ferias.find((x) => x.id === a.id);
       if (!f) return erro("Férias não encontradas.");
-      if (curto(a.motivo)) return erro(MOTIVO_CURTO);
+      if (vazio(a.motivo)) return erro(SEM_MOTIVO);
       f.ativo = false;
       c.aud("Cancelou férias", `Colaborador ${f.mat}`, `${fmtL(f.ini)} a ${fmtL(f.fim)}`, "cancelada", a.motivo);
       return ok("Férias canceladas.");
@@ -452,7 +502,7 @@ function cadastro(c: Contexto, a: AcaoRH): Resultado {
     case "feriado.remover": {
       const f = feriado(st, a.data);
       if (!f) return erro("Feriado não encontrado.");
-      if (curto(a.motivo)) return erro(MOTIVO_CURTO);
+      if (vazio(a.motivo)) return erro(SEM_MOTIVO);
       st.feriados = st.feriados.filter((x) => x.data !== a.data);
       c.aud("Removeu feriado", `Feriado ${fmtL(a.data)}`, f.nome, "", a.motivo);
       return ok("Feriado removido.");
@@ -461,7 +511,7 @@ function cadastro(c: Contexto, a: AcaoRH): Resultado {
       if (!usuario(st, a.titular) || !usuario(st, a.subst)) return erro("Escolha titular e substituto.");
       if (a.titular === a.subst) return erro("Titular e substituto precisam ser pessoas diferentes.");
       if (!a.ini || !a.fim || a.fim < a.ini) return erro("O fim precisa ser igual ou depois do início.");
-      if (a.motivo.trim().length < 5) return erro("Informe o motivo.");
+      if (vazio(a.motivo)) return erro("Informe o motivo.");
       st.subs.push({ id: c.id(), titular: a.titular, subst: a.subst, ini: a.ini, fim: a.fim, motivo: a.motivo.trim(), por: c.u.mat, ativo: true });
       c.aud("Cadastrou substituição", "Substituição", "", `${nomeU(st, a.titular)} → ${nomeU(st, a.subst)} (${fmtL(a.ini)} a ${fmtL(a.fim)})`, a.motivo);
       c.notificar([a.subst], `Você foi indicado como substituto de ${nomeU(st, a.titular)} de ${fmt(a.ini)} a ${fmt(a.fim)}.`);
@@ -469,7 +519,7 @@ function cadastro(c: Contexto, a: AcaoRH): Resultado {
     case "sub.encerrar": {
       const s = st.subs.find((x) => x.id === a.id);
       if (!s) return erro("Substituição não encontrada.");
-      if (curto(a.motivo)) return erro(MOTIVO_CURTO);
+      if (vazio(a.motivo)) return erro(SEM_MOTIVO);
       s.ativo = false;
       c.aud("Encerrou substituição", `Substituição ${nomeU(st, s.titular)} → ${nomeU(st, s.subst)}`, "vigente", "encerrada", a.motivo);
       return ok("Substituição encerrada.");
@@ -493,7 +543,7 @@ function cadastro(c: Contexto, a: AcaoRH): Resultado {
     case "importar.planilha": {
       const T = IMPORTADORES[a.planilha];
       if (!T) return erro("Tipo de planilha desconhecido.");
-      const p = analisarPlanilha(st, a.planilha, a.texto);
+      const p = analisarPlanilha(st, a.planilha, a.texto, { u: c.u, hoje: c.hoje });
       if (!p.linhas.length || p.linhas.some((x) => x.erro)) return erro("A planilha tem erros. Nada foi gravado.");
       const muda = p.linhas.filter((x) => !/^Sem mudança|^Já está/.test(x.acao));
       const novos: string[] = [];
@@ -557,6 +607,7 @@ function despachar(c: Contexto, a: Acao): Resultado {
     case "reemb.valor":
     case "reemb.finalizar":
     case "reemb.observar":
+    case "reemb.reabrir":
       return reembolso(c, a);
     case "acomp.contato":
     case "acomp.finalizar":
@@ -577,6 +628,8 @@ function despachar(c: Contexto, a: Acao): Resultado {
     case "comunicado.ler":
       comLer(c, a.id);
       return ok("");
+    case "comunicado.apagar":
+      return comApagar(c, a.id);
     case "comunicado.lembrar":
       return comLembrar(c, a.id);
     case "auditar":

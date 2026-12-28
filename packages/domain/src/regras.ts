@@ -1,5 +1,5 @@
-import { addDias, competencias, diasEntre, diaSemana, fmt } from "./datas.ts";
-import type { Codigo, Colaborador, Estado, Estatistica, Itens, Lote, Perfil, Usuario } from "./tipos.ts";
+import { addDias, competencias, diasEntre, diaSemana, fmt, fmtL } from "./datas.ts";
+import type { Codigo, Colaborador, Estado, Estatistica, Ficha, Item, Itens, Lote, Perfil, Usuario } from "./tipos.ts";
 
 export const APP_NOME = "ESTATÍSTICA";
 export const EMPRESA = {
@@ -63,6 +63,75 @@ export function cmpUsuario(ordem: OrdemPessoas = "mat") {
 }
 export const colabsLote = (st: Estado, id: string, ordem?: OrdemPessoas) => st.colab.filter((c) => c.lote === id && c.ativo).sort(cmpPessoa(ordem));
 
+/* ---------- quem entra na estatística do dia ---------- */
+/** Da admissão até o desligamento, inclusive. */
+export const noQuadro = (c: Colaborador, data: string) => (!c.admissao || data >= c.admissao) && (c.desligado ? data <= c.desligado : c.ativo);
+/** Quem precisa ser preenchido no dia. */
+export const colabsDia = (st: Estado, id: string, data: string, ordem?: OrdemPessoas) => st.colab.filter((c) => c.lote === id && noQuadro(c, data)).sort(cmpPessoa(ordem));
+/** Para consulta: quem estava no quadro em algum dos dias e, com `lancados`, também quem tem lançamento no lote (já saiu ou mudou de lote). */
+export function pessoasPeriodo(st: Estado, id: string, dias: string[], ordem?: OrdemPessoas, lancados = true) {
+  const com = new Set(lancados ? dias.flatMap((d) => Object.keys(st.est[`${id}|${d}`]?.itens ?? {})) : []);
+  return st.colab.filter((c) => com.has(c.mat) || (c.lote === id && dias.some((d) => noQuadro(c, d)))).sort(cmpPessoa(ordem));
+}
+
+/* ---------- situações informadas pelo RH ---------- */
+export const CODIGOS_RH = ["AF", "SC", "LIC"];
+/** Vêm do cadastro (AF, SC, LIC e FE) ou não são mais usadas (NA): não aparecem como opção de preenchimento. */
+const FORA_DAS_OPCOES = [...CODIGOS_RH, "FE", "NA"];
+export const lancavel = (cd?: Codigo) => !!cd?.ativo && !FORA_DAS_OPCOES.includes(cd.cod);
+export const TXT_FJ = "ATENÇÃO: A falta justificada exige motivo informado e apresentação de documento comprobatório.";
+
+/** Situação da folha de quem não tem período cadastrado. */
+export function situacaoFolha(st: Estado, c: Colaborador) {
+  const s = (c.situacao ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+  const cod = s.startsWith("AFASTADO") ? "AF" : s.startsWith("SUSPENSAO CONTRATUAL") ? "SC" : s.startsWith("LICENCA") ? "LIC" : "";
+  return cod && !st.afastamentos.some((a) => a.mat === c.mat) ? cod : "";
+}
+/** Situação do dia que vem do cadastro do RH e não precisa ser preenchida. */
+export function codigoFixo(st: Estado, c: Colaborador, data: string, atual?: Item): { cod: string; texto: string } | null {
+  if (!noQuadro(c, data)) return null;
+  const f = feriasDe(st, c.mat, data);
+  if (f) return { cod: "FE", texto: `Férias ${fmt(f.ini)} a ${fmt(f.fim)}` };
+  if (atual?.c === "DE") return null;
+  const a = afastadoDe(st, c.mat, data);
+  if (a) {
+    const cod = a.cod ?? "AF";
+    return { cod, texto: `${{ AF: "Afastado", SC: "Suspensão contratual", LIC: "Licença" }[cod]} desde ${fmtL(a.ini)}${a.retorno ? ` até ${fmtL(addDias(a.retorno, -1))}` : ""}` };
+  }
+  // Situação da folha não tem data de início: não troca o que já foi lançado.
+  const s = situacaoFolha(st, c);
+  return s && (!atual?.c || atual.c === s || atual.c === "NA") ? { cod: s, texto: `${c.situacao} (cadastro do RH)` } : null;
+}
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+export const dataValida = (d?: string | null) => !!d && ISO.test(d) && !Number.isNaN(Date.parse(d)) && addDias(d, 0) === d;
+export function validarAfastamento(st: Estado, hoje: string, a: { mat: string; inicio: string; retorno?: string; id?: string; exigeRetorno?: boolean }): string | null {
+  const c = colab(st, a.mat);
+  if (!c) return "Colaborador não encontrado.";
+  if (!dataValida(a.inicio)) return "Informe a data de início.";
+  if (a.inicio > hoje) return "O início não pode ser uma data futura.";
+  if (c.admissao && a.inicio < c.admissao) return `Início anterior à admissão (${fmtL(c.admissao)}).`;
+  if (a.exigeRetorno && !a.retorno) return "Informe a data de retorno (primeiro dia de volta).";
+  if (a.retorno && !dataValida(a.retorno)) return "Data de retorno inválida.";
+  if (a.retorno && a.retorno <= a.inicio) return "O retorno precisa ser depois do início.";
+  const sob = st.afastamentos.find((x) => x.ativo && x.mat === a.mat && x.id !== a.id && (!a.retorno || x.ini < a.retorno) && (!x.retorno || a.inicio < x.retorno));
+  return sob ? `Já existe afastamento desde ${fmtL(sob.ini)}${sob.retorno ? ` com retorno em ${fmtL(sob.retorno)}` : ", ainda em aberto"}.` : null;
+}
+
+/** Dias até o desligamento que ainda não foram enviados (inclui devolvidos e reabertos). Vazio: já pode sair do lote. */
+export function diasParaSair(st: Estado, c: Colaborador): string[] {
+  const L = c.desligado ? lote(st, c.lote) : undefined;
+  if (!c.desligado || !L?.fiscal) return [];
+  const [ano, mes, dia] = c.desligado.split("-").map(Number) as [number, number, number];
+  let ini = new Date(Date.UTC(ano, dia > 20 ? mes - 1 : mes - 2, 21)).toISOString().slice(0, 10);
+  for (const e of Object.values(st.est)) if (e.lote === L.id && e.data < ini) ini = e.data;
+  if (c.admissao && c.admissao > ini) ini = c.admissao;
+  return diasEntre(ini, c.desligado).filter((d) => {
+    const e = est(st, L.id, d);
+    return !e || EDITAVEL.includes(e.status);
+  });
+}
+
 export const subsVigentes = (st: Estado, data: string) => st.subs.filter((s) => s.ativo && data >= s.ini && data <= s.fim);
 export function coordResp(st: Estado, L?: Lote) {
   const u = L?.coord ? usuario(st, L.coord) : undefined;
@@ -87,6 +156,15 @@ export function encarregadosDe(st: Estado, L: Lote, hoje: string) {
   return [L.enc, ...subsVigentes(st, hoje).filter((s) => s.titular === L.enc).map((s) => s.subst)];
 }
 export const fiscaisDe = (st: Estado, L: Lote, hoje: string) => [L.fiscal, ...subsVigentes(st, hoje).filter((s) => s.titular === L.fiscal).map((s) => s.subst)];
+/** O que impede trocar o perfil de um usuário (evita lote sem responsável e sistema sem RH). Vazio: pode trocar. */
+export function impedimentoPerfil(st: Estado, editor: Usuario, alvo: Usuario, hoje: string): string {
+  if (alvo.mat === editor.mat) return "Você não pode alterar o seu próprio perfil.";
+  if (alvo.ativo && alvo.perfil === "RH" && !rhs(st).some((m) => m !== alvo.mat)) return "É o único acesso de RH ativo.";
+  const lotes = st.lotes.filter((l) => [l.fiscal, l.enc, l.coord].includes(alvo.mat)).map((l) => l.id);
+  if (lotes.length) return `Responde pelo(s) lote(s) ${lotes.join(", ")}. Defina outro responsável antes de alterar o perfil.`;
+  if (st.subs.some((s) => s.ativo && s.fim >= hoje && (s.titular === alvo.mat || s.subst === alvo.mat))) return "Está em uma substituição vigente ou agendada. Encerre a substituição antes de alterar o perfil.";
+  return "";
+}
 export const rhs = (st: Estado) => st.usuarios.filter((u) => u.perfil === "RH" && u.ativo).map((u) => u.mat);
 
 export const est = (st: Estado, l: string, d: string): Estatistica | undefined => st.est[chaveDia(l, d)];
@@ -107,7 +185,7 @@ export const bloqueioEnvio = (st: Estado, L: Lote) =>
 export function situacaoLote(st: Estado, L: Lote): [Tom, string, string] {
   if (!coordResp(st, L))
     return ["bad", "Bloqueado", L.enc ? "Sem Coordenador responsável válido: envio de reembolsos bloqueado (a estatística segue ao encarregado)." : "Sem encarregado e sem Coordenador responsável válido: envio da estatística e dos reembolsos bloqueado."];
-  if (!L.enc) return ["alerta", "Atenção", "Sem encarregado: a estatística segue ao Coordenador responsável."];
+  if (!L.enc) return ["alerta", "Atenção", "Sem encarregado: a estatística segue ao Coordenador responsável, que também solicita os reembolsos."];
   return ["ok", "OK", "Estatística ao encarregado; reembolsos ao Coordenador responsável."];
 }
 
@@ -128,9 +206,9 @@ export function inicioSuspensao(st: Estado, mat: string, data: string, itens: It
 /** Pendências que impedem o envio do dia. */
 export function problemas(st: Estado, L: Lote, data: string, itens: Itens) {
   const erros: Record<string, string> = {};
-  for (const c of colabsLote(st, L.id)) {
-    if (feriasDe(st, c.mat, data)) continue;
+  for (const c of colabsDia(st, L.id, data)) {
     const it = itens[c.mat];
+    if (codigoFixo(st, c, data, it)) continue;
     if (!it?.c) {
       erros[c.mat] = "Escolha a situação.";
       continue;
@@ -144,10 +222,14 @@ export function problemas(st: Estado, L: Lote, data: string, itens: Itens) {
       erros[c.mat] = "Férias só podem ser lançadas para quem tem férias cadastradas pelo RH.";
       continue;
     }
+    if (!lancavel(cd)) {
+      erros[c.mat] = it.c === "NA" ? "NA não é mais usado. Escolha a situação do dia." : `${it.c} só vale quando informado pelo RH no cadastro. Escolha a situação do dia ou peça a atualização ao RH.`;
+      continue;
+    }
     const falta: string[] = [];
     if (cd.horario && !it.h) falta.push("o horário de chegada");
     if (cd.motivo && !(it.j ?? "").trim() && !(cd.seq && inicioSuspensao(st, c.mat, data, itens))) falta.push(it.c === "LT" ? "a justificativa" : "o motivo");
-    if (falta.length) erros[c.mat] = `Informe ${falta.join(" e ")} (${it.c}).`;
+    if (falta.length) erros[c.mat] = `Informe ${falta.join(" e ")} (${it.c}).${it.c === "FJ" ? ` ${TXT_FJ}` : ""}`;
   }
   return erros;
 }
@@ -210,7 +292,7 @@ export function alertasColab(st: Estado, mat: string, iso: string, cod?: string)
   if (!cod) return r;
   const c = colab(st, mat);
   if (cod === "P" && folgaPrevista(c, iso)) r.push({ tipo: "FOLGA", titulo: TXT.FOLGA[0], texto: TXT_FOLGA_P, linha: TXT_FOLGA_P });
-  else if (cod !== "FO" && cod !== "FE" && folgaPrevista(c, iso))
+  else if (cod !== "FO" && cod !== "FE" && !CODIGOS_RH.includes(cod) && folgaPrevista(c, iso))
     r.push({ tipo: "FOLGA", titulo: TXT.FOLGA[0], texto: TXT.FOLGA[1], linha: `Folga prevista na escala (${txtFolga(c)}). O colaborador deverá receber folga compensatória dentro da mesma semana.` });
   if (ehFalta(cod)) {
     const fs = faltas12m(st, mat, iso);
@@ -226,7 +308,7 @@ export function alertasColab(st: Estado, mat: string, iso: string, cod?: string)
 }
 export function alertasDia(st: Estado, loteId: string, iso: string, itens: Itens = est(st, loteId, iso)?.itens ?? {}) {
   const r: Alerta[] = [];
-  for (const c of colabsLote(st, loteId)) {
+  for (const c of pessoasPeriodo(st, loteId, [iso])) {
     const it = itens[c.mat];
     if (it?.c) for (const a of alertasColab(st, c.mat, iso, it.c)) r.push({ ...a, mat: c.mat, nome: c.nome });
   }
@@ -249,6 +331,8 @@ export function casosConsecutivos(st: Estado): Caso[] {
   return r.sort((a, b) => b.d3.localeCompare(a.d3));
 }
 export const fichaDe = (st: Estado, key: string) => st.acomp[key] ?? { status: "ABERTO" as const, eventos: [] };
+/** Fichas finalizadas antes de existir o campo guardam o motivo no texto do encerramento. */
+export const motivoFinalDe = (f: Ficha) => f.motivoFinal ?? f.eventos.filter((e) => e.tipo === "Encerramento").at(-1)?.texto.split(" · ")[0] ?? "";
 export const emAbandono = (st: Estado, mat: string) => casosConsecutivos(st).find((c) => c.mat === mat && fichaDe(st, c.key).status !== "FINALIZADO");
 
 export const diasComp = (compId: string, hoje: string) => {
@@ -288,10 +372,11 @@ export function presencaPorLote(st: Estado, compId: string, hoje: string, loteF?
   });
 }
 
-/** Férias e atestados cadastrados preenchem o dia sozinhos. */
+/** Férias, afastamentos e atestados cadastrados preenchem o dia sozinhos. */
 export function aplicarAusenciasCadastradas(st: Estado, loteId: string, data: string, itens: Itens) {
-  for (const c of colabsLote(st, loteId)) {
-    if (feriasDe(st, c.mat, data)) itens[c.mat] = { c: "FE" };
+  for (const c of colabsDia(st, loteId, data)) {
+    const fixo = codigoFixo(st, c, data, itens[c.mat]);
+    if (fixo) itens[c.mat] = { c: fixo.cod };
     else if (atestadoDe(st, c.mat, data) && !itens[c.mat]?.c) itens[c.mat] = { c: "AT" };
   }
   return itens;
@@ -312,7 +397,7 @@ const n = (id: string, rotulo: string): ItemNav => ({ id, rotulo });
 export function navItens(st: Estado, u: Usuario, hoje: string): ItemNav[] {
   let r: ItemNav[] = [];
   if (u.perfil === "RH")
-    r = [n("r-painel", "Início"), n("r-mes", "Mês"), n("r-aprovar", "Aprovações"), n("r-acomp", "Acompanhamentos"), n("r-reemb", "Reembolsos"), n("r-colab", "Colaboradores"), n("r-lotes", "Lotes e equipes"), n("r-usuarios", "Usuários"), n("r-ferias", "Férias"), n("r-feriados", "Feriados"), n("r-subs", "Substitutos"), n("r-ocorr", "Ocorrências"), n("r-import", "Importação"), n("r-relat", "Relatórios"), n("r-audit", "Auditoria"), n("r-config", "Configuração")];
+    r = [n("r-painel", "Início"), n("r-mes", "Mês"), n("r-aprovar", "Aprovações"), n("r-acomp", "Acompanhamentos"), n("r-reemb", "Reembolsos"), n("r-colab", "Colaboradores"), n("r-lotes", "Lotes e equipes"), n("r-usuarios", "Usuários"), n("r-ferias", "Férias"), n("r-afast", "Afastamentos"), n("r-feriados", "Feriados"), n("r-subs", "Substitutos"), n("r-ocorr", "Ocorrências"), n("r-import", "Importação"), n("r-relat", "Relatórios"), n("r-audit", "Auditoria"), n("r-config", "Configuração")];
   else if (consultaGer(u)) {
     r = [n("s-painel", "Início"), n("s-mes", "Mês"), n("s-analise", "Estatísticas"), n("s-acomp", "Ausências"), n("s-reemb", "Reembolsos")];
     if (lotesCoordResp(st, u).length) r.splice(1, 0, n("s-aprovar", "Sem encarregado"));

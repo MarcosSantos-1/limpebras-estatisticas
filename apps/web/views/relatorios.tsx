@@ -1,6 +1,6 @@
 "use client";
 
-import { codigo, colabsLote, competencias, diasComp, ehFalta, est, fmtL, inicioSuspensao, lotesEnc, presencaPorLote } from "@limpebras/domain";
+import { codigo, competencias, diasComp, ehFalta, est, fmtL, inicioSuspensao, lotesEnc, pessoasPeriodo, presencaPorLote } from "@limpebras/domain";
 import { useState } from "react";
 import { Button, Cartao, Cod, Data, Escolha, Filtros, Tabela, Titulo } from "@/components/ui";
 import { agir, avisar } from "@/lib/loja";
@@ -58,10 +58,10 @@ export function Relatorios(t: Tela) {
     tabela = {
       cab: ["Matrícula", "Nome", "Lote", ...cods],
       linhas: lotes.flatMap((L) =>
-        colabsLote(st, L.id, ordem).map((cl) => {
+        pessoasPeriodo(st, L.id, dias.filter((d) => d <= hoje), ordem).map((cl) => {
           const cont: Record<string, number> = {};
           for (const d of dias) contar(cont, est(st, L.id, d)?.itens[cl.mat]?.c);
-          return { key: cl.mat, cel: [cl.mat, cl.nome, L.id, ...cods.map((x) => cont[x] ?? "")] };
+          return { key: `${L.id}|${cl.mat}`, cel: [cl.mat, cl.nome, L.id, ...cods.map((x) => cont[x] ?? "")] };
         }),
       ),
     };
@@ -71,7 +71,7 @@ export function Relatorios(t: Tela) {
       linhas: lotes.flatMap((L) => {
         const e = est(st, L.id, dia);
         if (!e) return [];
-        return colabsLote(st, L.id, ordem).flatMap((cl) => {
+        return pessoasPeriodo(st, L.id, [dia], ordem).flatMap((cl) => {
           const it = e.itens[cl.mat];
           if (!it || !(ehFalta(it.c) || ["SU", "AT", "FJ"].includes(it.c))) return [];
           const her = inicioSuspensao(st, cl.mat, dia, e.itens);

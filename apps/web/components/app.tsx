@@ -2,7 +2,7 @@
 
 import { APP_NOME, EMPRESA, ROT_PERFIL, comNaoLidos, fmtEm, navItens, permitidaView, subsVigentes, nomeU } from "@limpebras/domain";
 import {
-  ArrowLeftRight, BarChart3, Bell, BellRing, CalendarCheck, CalendarDays, ClipboardCheck, Cloud, CloudOff, CloudUpload, Eye, EyeOff, FileUp, History, House, KeyRound, LayoutGrid, ListChecks, LogIn, LogOut, Map as MapIcon, Megaphone, Menu, PartyPopper, Receipt, ScrollText, Settings, ShieldCheck, Smartphone, Tags, TreePalm, UserRound, UserRoundSearch, Users, UserCog, WifiOff, X, ChevronDown,
+  ArrowLeftRight, BarChart3, Bell, BellRing, CalendarCheck, CalendarDays, ClipboardCheck, Cloud, CloudOff, CloudUpload, Eye, EyeOff, FileUp, History, House, KeyRound, LayoutGrid, ListChecks, LogIn, LogOut, Map as MapIcon, Megaphone, Menu, PartyPopper, Receipt, ScrollText, Settings, ShieldCheck, Smartphone, Tags, TreePalm, UserMinus, UserRound, UserRoundSearch, Users, UserCog, WifiOff, X, ChevronDown,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Aviso, Button, Folha, Janela, Suspenso, TelaEsqueleto, Toasts, abrirJanela } from "@/components/ui";
@@ -12,6 +12,7 @@ import { SeletorTema } from "@/components/tema";
 import { type Loja, atualizar, avisar, descartarRejeitada, fecharAviso, iniciar, pedir, sair, sincronizar, useLoja } from "@/lib/loja";
 import { ir, useRota } from "@/lib/rota";
 import { Aprovacoes, Conferir, Equipe, HistoricoOrientador, Mes, PainelEncarregado, PainelOrientador, Preencher } from "@/views/campo";
+import { Afastamentos } from "@/views/afastamentos";
 import { Enviados, Leitura, NovoComunicado, Recebidos, VerComunicado } from "@/views/comunicados";
 import { type Tela, useOrdem } from "@/views/comum";
 import { Acompanhamentos, Analise, PainelGerencial, ReembolsoEncarregado, ReembolsoGerencial, ReembolsoRH } from "@/views/gestao";
@@ -24,13 +25,13 @@ const TELAS: Record<string, React.ComponentType<Tela>> = {
   "e-painel": PainelEncarregado, "e-mes": Mes, "e-aprovar": Aprovacoes, "e-reemb": ReembolsoEncarregado, "e-equipe": Equipe, "e-conferir": Conferir,
   "s-painel": PainelGerencial, "s-mes": Mes, "s-aprovar": Aprovacoes, "s-analise": Analise, "s-acomp": Acompanhamentos, "s-reemb": ReembolsoGerencial, "s-conferir": Conferir,
   "r-painel": PainelRH, "r-mes": Mes, "r-aprovar": AprovacoesRH, "r-conferir": Conferir, "r-acomp": Acompanhamentos, "r-reemb": ReembolsoRH,
-  "r-colab": Colaboradores, "r-lotes": Lotes, "r-ferias": Ferias, "r-feriados": Feriados, "r-subs": Substitutos, "r-ocorr": Ocorrencias,
+  "r-colab": Colaboradores, "r-lotes": Lotes, "r-ferias": Ferias, "r-afast": Afastamentos, "r-feriados": Feriados, "r-subs": Substitutos, "r-ocorr": Ocorrencias,
   "r-import": Importacao, "r-relat": Relatorios, "r-audit": Auditoria, "r-config": Configuracao,
   com: Recebidos, "com-novo": NovoComunicado, "com-ver": VerComunicado, "com-env": Enviados, "com-acomp": Leitura, notif: Notificacoes,
 };
 const ICONES: Record<string, React.ComponentType<{ className?: string; size?: number }>> = {
   painel: LayoutGrid, preencher: ClipboardCheck, grade: CalendarDays, mes: CalendarDays, equipe: Users, historico: History, aprovar: CalendarCheck, reemb: Receipt, analise: BarChart3,
-  acomp: UserRoundSearch, colab: Users, lotes: MapIcon, usuarios: UserCog, ferias: TreePalm, feriados: PartyPopper, subs: ArrowLeftRight, ocorr: Tags, import: FileUp,
+  acomp: UserRoundSearch, colab: Users, lotes: MapIcon, usuarios: UserCog, ferias: TreePalm, afast: UserMinus, feriados: PartyPopper, subs: ArrowLeftRight, ocorr: Tags, import: FileUp,
   relat: ScrollText, audit: ShieldCheck, config: Settings, com: Megaphone,
 };
 const icone = (id: string) => ICONES[id.includes("-") ? id.split("-")[1]! : id] ?? ListChecks;
@@ -38,7 +39,7 @@ const icone = (id: string) => ICONES[id.includes("-") ? id.split("-")[1]! : id] 
 const CURTO: Record<string, string> = { "Minha equipe": "Equipe", "Painel do encarregado": "Painel", "Mês (encarregado)": "Mês enc.", Acompanhamentos: "Acomp.", Colaboradores: "Colab.", "Sem encarregado": "Sem enc.", Comunicados: "Avisos" };
 
 const GRUPOS = [
-  { rotulo: "Cadastros", ids: ["r-colab", "r-lotes", "r-usuarios", "r-ferias", "r-feriados", "r-subs", "r-ocorr"] },
+  { rotulo: "Cadastros", ids: ["r-colab", "r-lotes", "r-usuarios", "r-ferias", "r-afast", "r-feriados", "r-subs", "r-ocorr"] },
   { rotulo: "Dados", ids: ["r-import", "r-relat", "r-audit"] },
 ];
 const iniciais = (nome: string) => nome.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("");

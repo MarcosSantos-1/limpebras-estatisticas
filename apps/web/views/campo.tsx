@@ -1,14 +1,14 @@
 "use client";
 
 import {
-  type Itens, type Lote, DSEM, DSEM_L, EDITAVEL, STATUS, afastadoDe, alertasColab, alertasDia, atestadoDe, bloqueioEnvio, codigo, colabsLote, compDe, consultaGer, coordResp, diaSemana, diasComp, emAbandono, encarregadosDe, est, feriado, feriasDe, fmt, fmtEm, fmtL, folgaPrevista, inicioSuspensao, lote as acharLote, lotesCoordResp, lotesEnc, lotesFiscal, nomeU, podeEncDecidir, podeFiscalEditar, problemas, resumoDias, statusDia, txtFolga, vermelho,
+  type Itens, type Lote, TXT_FJ, lancavel, pessoasPeriodo, DSEM, DSEM_L, EDITAVEL, STATUS, afastadoDe, alertasColab, alertasDia, atestadoDe, bloqueioEnvio, codigo, codigoFixo, colabsDia, colabsLote, compDe, consultaGer, coordResp, diaSemana, diasComp, emAbandono, encarregadosDe, est, feriado, feriasDe, fmt, fmtEm, fmtL, folgaPrevista, inicioSuspensao, lote as acharLote, lotesCoordResp, lotesEnc, lotesFiscal, nomeU, podeEncDecidir, podeFiscalEditar, problemas, resumoDias, statusDia, txtFolga, vermelho,
 } from "@limpebras/domain";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays as IcCal, CheckCircle2, PartyPopper as IcFesta, Search, Sun } from "lucide-react";
 import { Aviso, Button, Cartao, Cod, Data, Escolha, EscolhaFolha, Etiqueta, Filtros, Hora, Indicadores, Marca, Tabela, Texto, Titulo, abrirJanela, campoMotivo } from "@/components/ui";
 import { agir, avisar } from "@/lib/loja";
 import { ir } from "@/lib/rota";
-import { BlocoAlerta, CartaoAlertas, HistoricoDia, SemAcesso, SemLote, SeletorLote, Status, type Tela, TiraDias, compAtual, loteDaRota, mudar, opcoesComp, opcoesLote, opcoesUsuarios, orientadorDe, resumoAlertas } from "./comum";
+import { MarcaAlerta, CartaoAlertas, HistoricoDia, SemAcesso, SemLote, SeletorLote, Status, type Tela, TiraDias, compAtual, loteDaRota, mudar, opcoesComp, opcoesLote, opcoesUsuarios, orientadorDe, resumoAlertas } from "./comum";
 
 const primeiro = (nome: string) => nome.split(" ")[0];
 const saudacao = () => {
@@ -80,7 +80,7 @@ function FormDia({ st, u, hoje, rota, ordem, L, d, lotes }: Tela & { L: Lote; d:
   const pode = podeFiscalEditar(st, u, L, d, hoje);
   const s = statusDia(st, L.id, d, hoje);
   const fer = feriado(st, d);
-  const cols = colabsLote(st, L.id, ordem);
+  const cols = colabsDia(st, L.id, d, ordem);
   const comp = compDe(d, hoje)?.id ?? compAtual(hoje);
   const [itens, setItens] = useState<Itens>(() => structuredClone(e?.itens ?? {}));
   const [erros, setErros] = useState<Record<string, string>>({});
@@ -136,7 +136,7 @@ function FormDia({ st, u, hoje, rota, ordem, L, d, lotes }: Tela & { L: Lote; d:
 
   function massa() {
     const cd = codigo(st, massaCod)!;
-    const fora = cols.filter((c) => feriasDe(st, c.mat, d) || atestadoDe(st, c.mat, d));
+    const fora = cols.filter((c) => codigoFixo(st, c, d, itens[c.mat]) || atestadoDe(st, c.mat, d));
     const alvo = cols.length - fora.length;
     const comAlerta = cols.filter((c) => !fora.includes(c) && alertasColab(st, c.mat, d, massaCod).length);
     abrirJanela({
@@ -144,9 +144,9 @@ function FormDia({ st, u, hoje, rota, ordem, L, d, lotes }: Tela & { L: Lote; d:
       corpo: (
         <>
           <p>Será aplicada a <b>{alvo}</b> colaborador(es) em {fmtL(d)}. Lançamentos já feitos neste dia serão substituídos.</p>
-          {fora.length > 0 && <Aviso>{fora.length} ignorado(s) por férias ou atestado: {fora.map((c) => c.nome).join(", ")}</Aviso>}
+          {fora.length > 0 && <Aviso>{fora.length} ignorado(s) por férias, afastamento ou atestado: {fora.map((c) => c.nome).join(", ")}</Aviso>}
           {comAlerta.length > 0 && <Aviso tom="alerta">{comAlerta.length} colaborador(es) vão gerar alerta: {comAlerta.map((c) => c.nome).join(", ")}</Aviso>}
-          {(cd.motivo || cd.horario) && <Aviso tom="alerta">“{cd.nome}” exige {cd.horario ? "horário e " : ""}motivo individual: complete cada pessoa antes de enviar.</Aviso>}
+          {(cd.motivo || cd.horario) && <Aviso tom="alerta">“{cd.nome}” exige {cd.horario ? "horário e " : ""}motivo individual: complete cada pessoa antes de enviar.{cd.cod === "FJ" && <><br /><b>{TXT_FJ}</b></>}</Aviso>}
           <p className="text-muted">Nada é enviado. Você revisa e altera quem for exceção.</p>
         </>
       ),
@@ -162,8 +162,8 @@ function FormDia({ st, u, hoje, rota, ordem, L, d, lotes }: Tela & { L: Lote; d:
   }
 
   const ultDev = e?.hist.filter((h) => h.motivo).at(-1);
-  const nFolga = cols.filter((c) => folgaPrevista(c, d) && !feriasDe(st, c.mat, d)).length;
-  const feitos = cols.filter((c) => itens[c.mat]?.c || feriasDe(st, c.mat, d)).length;
+  const nFolga = cols.filter((c) => folgaPrevista(c, d) && !codigoFixo(st, c, d, itens[c.mat])).length;
+  const feitos = cols.filter((c) => itens[c.mat]?.c || codigoFixo(st, c, d)).length;
   const visiveis = q ? cols.filter((c) => `${c.mat} ${c.nome}`.toLowerCase().includes(q.toLowerCase())) : cols;
 
   return (
@@ -192,7 +192,7 @@ function FormDia({ st, u, hoje, rota, ordem, L, d, lotes }: Tela & { L: Lote; d:
 
       {pode && (
         <div className="barra-massa">
-          <EscolhaFolha titulo="Aplicar a todos" subtitulo="Escolha a situação para toda a equipe" rotulo="Aplicar situação para todos" valor={massaCod} onChange={setMassaCod} chip={(id) => <Cod st={st} cod={id} />} opcoes={st.codigos.filter((c) => c.ativo && c.cod !== "FE").map((c) => ({ id: c.cod, nome: c.nome, rotulo: `${c.cod} · ${c.nome}` }))} />
+          <EscolhaFolha titulo="Aplicar a todos" subtitulo="Escolha a situação para toda a equipe" rotulo="Aplicar situação para todos" valor={massaCod} onChange={setMassaCod} chip={(id) => <Cod st={st} cod={id} />} opcoes={st.codigos.filter(lancavel).map((c) => ({ id: c.cod, nome: c.nome, rotulo: `${c.cod} · ${c.nome}` }))} />
           <Button onPress={massa}>Aplicar a todos</Button>
           <p className="pequeno muted basis-full">Depois de aplicar, altere quem for exceção. Nada é enviado automaticamente.</p>
         </div>
@@ -202,9 +202,10 @@ function FormDia({ st, u, hoje, rota, ordem, L, d, lotes }: Tela & { L: Lote; d:
         <div className="linhas">
           {visiveis.map((c) => {
             const it = itens[c.mat] ?? { c: "", h: "", j: "" };
-            const f = feriasDe(st, c.mat, d);
+            // Vem do cadastro do RH e não se altera aqui. Dia já enviado mostra o que foi lançado.
+            const f = pode ? codigoFixo(st, c, d, it) : null;
             const at = f ? undefined : atestadoDe(st, c.mat, d);
-            const cd = codigo(st, it.c);
+            const cd = codigo(st, f ? f.cod : it.c);
             const fp = !f && folgaPrevista(c, d);
             const herd = cd?.seq ? inicioSuspensao(st, c.mat, d, itens) : null;
             return (
@@ -215,7 +216,7 @@ function FormDia({ st, u, hoje, rota, ordem, L, d, lotes }: Tela & { L: Lote; d:
                   <span className="pequeno muted">{c.cargo}{c.escala && ` · Escala ${c.escala}`}</span>
                   {(f || at || fp || it.o === "IMPORT_RH") && (
                     <span className="tags-sit">
-                      {f && <span className="tag ferias">Férias {fmt(f.ini)} a {fmt(f.fim)}</span>}
+                      {f && <span className="tag ferias">{f.texto}</span>}
                       {at && <span className="tag ferias">Atestado {fmt(at.ini)} a {fmt(at.fim)}</span>}
                       {fp && <span className="tag folga" title={`Folga: ${txtFolga(c)}`}>Folga prevista (escala)</span>}
                       {it.o === "IMPORT_RH" && <span className="tag imp-rh">Importação manual do RH</span>}
@@ -224,9 +225,9 @@ function FormDia({ st, u, hoje, rota, ordem, L, d, lotes }: Tela & { L: Lote; d:
                 </div>
                 <div>
                   {pode && !f ? (
-                    <EscolhaFolha titulo={c.nome} subtitulo={`${c.mat} · ${c.cargo}`} valor={it.c} onChange={(v) => por(c.mat, { c: v, h: "", j: "" })} chip={(id) => <Cod st={st} cod={id} />} opcoes={st.codigos.filter((x) => x.ativo && x.cod !== "FE").map((x) => ({ id: x.cod, nome: x.nome, rotulo: `${x.cod} · ${x.nome}` }))} />
+                    <EscolhaFolha titulo={c.nome} subtitulo={`${c.mat} · ${c.cargo}`} valor={it.c} onChange={(v) => por(c.mat, { c: v, h: "", j: "" })} chip={(id) => <Cod st={st} cod={id} />} opcoes={st.codigos.filter(lancavel).map((x) => ({ id: x.cod, nome: x.nome, rotulo: `${x.cod} · ${x.nome}` }))} />
                   ) : (
-                    <p className="flex items-center gap-2"><Cod st={st} cod={f ? "FE" : it.c} /> {f ? "Férias" : cd?.nome}</p>
+                    <p className="flex items-center gap-2"><Cod st={st} cod={f ? f.cod : it.c} /> {cd?.nome}</p>
                   )}
                 </div>
                 <div className="extra">
@@ -238,8 +239,9 @@ function FormDia({ st, u, hoje, rota, ordem, L, d, lotes }: Tela & { L: Lote; d:
                   )}
                   {!pode && (it.h || it.j) && <p className="pequeno">{it.h && <b>Chegada {it.h}. </b>}{it.j}</p>}
                   {herd && <p className="pequeno muted">Motivo herdado da suspensão iniciada em {fmt(herd)}.</p>}
+                  {!f && it.c === "FJ" && <p className="pequeno muted">{TXT_FJ}</p>}
                   {it.c === "AT" && <p className="pequeno muted">Não informe diagnóstico nem informação médica.</p>}
-                  {!f && alertasColab(st, c.mat, d, it.c).map((a) => <BlocoAlerta key={a.tipo} a={a} semContagem />)}
+                  {!f && alertasColab(st, c.mat, d, it.c).map((a) => <MarcaAlerta key={a.tipo} a={a} />)}
                   {erros[c.mat] && <p className="msg-erro">{erros[c.mat]}</p>}
                 </div>
               </div>
@@ -298,7 +300,7 @@ export function Mes(t: Tela) {
 /** Computador: grade com busca de colaborador, totais por pessoa e o dia de hoje em destaque. */
 function GradeMes({ st, L, dias, hoje, ordem, abrir }: { st: Tela["st"]; L: Lote; dias: string[]; hoje: string; ordem: Tela["ordem"]; abrir: (d: string) => (() => void) | null }) {
   const [q, setQ] = useState("");
-  const todos = colabsLote(st, L.id, ordem);
+  const todos = pessoasPeriodo(st, L.id, dias.filter((d) => d <= hoje), ordem);
   const t = q.trim().toLowerCase();
   const gente = t ? todos.filter((c) => c.nome.toLowerCase().includes(t) || c.mat.includes(t)) : todos;
   const contar = (mat: string) => {
@@ -376,7 +378,7 @@ function MesCelular({ st, L, comp, hoje, ordem, abrir }: { st: Tela["st"]; L: Lo
   const e = est(st, L.id, sel);
   const s = statusDia(st, L.id, sel, hoje);
   const ir_ = abrir(sel);
-  const gente = colabsLote(st, L.id, ordem);
+  const gente = pessoasPeriodo(st, L.id, [sel], ordem);
   return (
     <div className="so-celular pilha">
       <Cartao titulo="Escolha o dia" icone={IcCal}>
@@ -430,13 +432,14 @@ export function Equipe(t: Tela) {
             const af = afastadoDe(st, c.mat, hoje);
             const ab = abandono.get(c.mat);
             const it = e?.itens[c.mat];
+            const fx = codigoFixo(st, c, hoje);
             return {
               key: c.mat,
               cel: [
                 c.mat,
-                <div key="n">{c.nome}<div className="flex flex-wrap gap-1">{ab && <Etiqueta tom="bad" titulo={`Faltas em ${ab.datas.map(fmt).join(", ")}`}>Em análise de abandono</Etiqueta>}{af && <Etiqueta tom="alerta" titulo={af.situacao}>Afastado desde {fmt(af.ini)}</Etiqueta>}</div></div>,
+                <div key="n">{c.nome}<div className="flex flex-wrap gap-1">{ab && <Etiqueta tom="bad" titulo={`Faltas em ${ab.datas.map(fmt).join(", ")}`}>Em análise de abandono</Etiqueta>}{af && <Etiqueta tom="alerta" titulo={af.situacao}>Afastado desde {fmtL(af.ini)}</Etiqueta>}{c.desligado && <Etiqueta tom="alerta" titulo="Sai do lote quando todos os dias até a data forem enviados.">Desligado em {fmtL(c.desligado)}</Etiqueta>}</div></div>,
                 c.cargo,
-                it ? <Cod key="h" st={st} cod={it.c} /> : feriasDe(st, c.mat, hoje) ? <Cod key="h" st={st} cod="FE" /> : <span key="h" className="text-muted">pendente</span>,
+                it || fx ? <Cod key="h" st={st} cod={it?.c ?? fx!.cod} /> : <span key="h" className="text-muted">pendente</span>,
                 f ? `${fmtL(f.ini)} a ${fmtL(f.fim)}` : "—",
               ],
             };
@@ -620,7 +623,7 @@ export function Conferir(t: Tela) {
         <Tabela
           pagina={200}
           cab={["Matrícula", "Nome", "Cargo", "Situação", "Horário", "Justificativa / motivo"]}
-          linhas={colabsLote(st, L.id, ordem).map((c) => {
+          linhas={pessoasPeriodo(st, L.id, [e.data], ordem).map((c) => {
             const it = e.itens[c.mat];
             const her = inicioSuspensao(st, c.mat, e.data, e.itens);
             return { key: c.mat, cel: [c.mat, <div key="n">{c.nome}{it?.o === "IMPORT_RH" && <Etiqueta tom="alerta">Importação do RH</Etiqueta>}</div>, c.cargo, <Cod key="c" st={st} cod={it?.c} />, it?.h ?? "", it?.j || (her ? `Suspensão iniciada em ${fmt(her)}` : "")] };

@@ -91,11 +91,17 @@ export function Colaboradores(t: Tela) {
       campos: [
         { k: "cargo", tipo: "texto", rotulo: "Cargo (conforme folha)", inicial: c.cargo },
         { k: "lote", tipo: "escolha", rotulo: "Lote", vazio: "Sem lote", inicial: c.lote, opcoes: opcoesLote(st.lotes) },
-        { k: "ativo", tipo: "escolha", rotulo: "Situação", inicial: c.ativo ? "1" : "0", opcoes: [{ id: "1", rotulo: "Ativo" }, { id: "0", rotulo: "Inativo (mantém o histórico)" }] },
+        { k: "admissao", tipo: "data", rotulo: "Admissão (o preenchimento começa nesta data)", inicial: c.admissao },
+        { k: "sit", tipo: "escolha", rotulo: "Situação", inicial: c.desligado ? "D" : c.ativo ? "1" : "0", opcoes: [{ id: "1", rotulo: "Ativo" }, { id: "D", rotulo: "Desligado (sai do lote quando os dias forem enviados)" }, { id: "0", rotulo: "Inativo (mantém o histórico)" }] },
+        { k: "desligado", tipo: "data", rotulo: "Se desligado: último dia (em branco = hoje)", inicial: c.desligado },
         campoMotivo("Motivo da alteração"),
       ],
       ok: "Salvar alteração",
-      aoConfirmar: (v) => agir({ tipo: "colab.editar", mat, cargo: v.cargo!.trim(), lote: v.lote!, ativo: v.ativo === "1", motivo: v.motivo! }),
+      aoConfirmar: (v) => {
+        // Data de desligamento nova vale mesmo se a situação ficou em "Ativo".
+        const sai = v.sit === "D" || (!!v.desligado && v.desligado !== (c.desligado ?? ""));
+        return agir({ tipo: "colab.editar", mat, cargo: v.cargo!.trim(), lote: v.lote!, admissao: v.admissao, ativo: sai ? c.ativo : v.sit === "1", desligado: sai ? v.desligado || t.hoje : "", motivo: v.motivo! });
+      },
     });
   };
   return (
@@ -110,7 +116,7 @@ export function Colaboradores(t: Tela) {
           key={`${q}|${filtro}`}
           busca={false}
           cab={["Matrícula", "Nome", "Cargo", "Lote", "Situação", ""]}
-          linhas={lista.map((c) => ({ key: c.mat, cel: [c.mat, c.nome, c.cargo, c.lote || <Etiqueta key="l" tom="alerta">sem lote</Etiqueta>, <Etiqueta key="s" tom={c.ativo ? "ok" : "neutro"}>{c.ativo ? "Ativo" : "Inativo"}</Etiqueta>, <Button key="b" size="sm" variant="tertiary" onPress={() => editar(c.mat)}>Editar</Button>] }))}
+          linhas={lista.map((c) => ({ key: c.mat, cel: [c.mat, c.nome, c.cargo, c.lote || <Etiqueta key="l" tom="alerta">sem lote</Etiqueta>, <Etiqueta key="s" tom={c.desligado ? "alerta" : c.ativo ? "ok" : "neutro"}>{c.desligado ? `Desligado em ${fmtL(c.desligado)}${c.ativo ? " · faltam dias a enviar" : ""}` : c.ativo ? "Ativo" : "Inativo"}</Etiqueta>, <Button key="b" size="sm" variant="tertiary" onPress={() => editar(c.mat)}>Editar</Button>] }))}
         />
       </Cartao>
     </>

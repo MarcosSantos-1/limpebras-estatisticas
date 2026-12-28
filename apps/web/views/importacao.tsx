@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  type Relatorio, type TipoImport, DSEM, IMPORTADORES, ORDEM_IMPORT, analisarPlanilha, codigoRel, colabsLote, competencias, diaSemana, diasEntre, est, feriasDe, fmt, fmtEm, fmtL, lerCodigoRel, lote as acharLote, nomeU, periodoRelOk, validarRelatorio, vermelho,
+  type Relatorio, type TipoImport, DSEM, IMPORTADORES, ORDEM_IMPORT, analisarPlanilha, codigoFixo, codigoRel, competencias, diaSemana, diasEntre, est, fmt, fmtEm, fmtL, lerCodigoRel, lote as acharLote, nomeU, periodoRelOk, pessoasPeriodo, validarRelatorio, vermelho,
 } from "@limpebras/domain";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Abas, Area, Aviso, Button, Cartao, Cod, Data, Escolha, Etiqueta, Marca, Tabela, Texto, Titulo, abrirJanela } from "@/components/ui";
@@ -31,13 +31,13 @@ export function Importacao(t: Tela) {
   );
 }
 
-function Cadastros({ st, rota }: Tela) {
+function Cadastros({ st, u, hoje, rota }: Tela) {
   const tipo = (rota.p.tipo as TipoImport) || "atestados";
   const T = IMPORTADORES[tipo] ?? IMPORTADORES.atestados;
   const [texto, setTexto] = useState("");
   const [analisado, setAnalisado] = useState<string | null>(null);
   useEffect(() => { setTexto(""); setAnalisado(null); }, [tipo]);
-  const p = useMemo(() => (analisado === null ? null : analisarPlanilha(st, tipo, analisado)), [analisado, tipo, st]);
+  const p = useMemo(() => (analisado === null ? null : analisarPlanilha(st, tipo, analisado, { u, hoje })), [analisado, tipo, st, u, hoje]);
   const erros = p?.linhas.filter((x) => x.erro).length ?? 0;
   const muda = p?.linhas.filter((x) => !/^Sem mudança|^Já está/.test(x.acao)).length ?? 0;
 
@@ -169,7 +169,7 @@ function EmPapel(t: Tela) {
           <p className="mt-3 text-sm text-muted">{erroSel}</p>
         ) : (
           <div className="mt-3 flex flex-col gap-2">
-            <p className="text-sm">Lote {L!.id} · {colabsLote(st, L!.id).length} colaboradores · código <b>{codigoRel(L!.id, ini, fim)}</b></p>
+            <p className="text-sm">Lote {L!.id} · {pessoasPeriodo(st, L!.id, diasEntre(ini, fim), undefined, false).length} colaboradores · código <b>{codigoRel(L!.id, ini, fim)}</b></p>
             <div className="flex flex-wrap gap-2">
               <Button onPress={() => gerar("pdf")}>PDF em branco</Button>
               <Button variant="secondary" onPress={() => gerar("xlsx")}>Excel em branco</Button>
@@ -227,7 +227,7 @@ function GradePdf({ t, pdf, aoGerar, aoDescartar }: { t: Tela; pdf: Pdf; aoGerar
   const [obs, setObs] = useState(() => Array.from({ length: 6 }, () => ({ mat: "", data: "", hora: "", texto: "" })));
   const L = acharLote(st, idLote)!;
   const dias = diasEntre(pdf.ini, pdf.fim);
-  const cols = colabsLote(st, L.id, ordem);
+  const cols = pessoasPeriodo(st, L.id, dias, ordem, false);
   const campo = "w-full rounded-md bg-surface-secondary px-1 py-1 text-xs outline-accent";
 
   const gerar = () =>
@@ -265,7 +265,7 @@ function GradePdf({ t, pdf, aoGerar, aoDescartar }: { t: Tela; pdf: Pdf; aoGerar
                   const k = `${c.mat}|${d}`;
                   return (
                     <td key={d} className="p-0.5 text-center">
-                      {feito ? <Cod st={st} cod={feito} /> : d > hoje ? "·" : <input aria-label={`${c.nome} em ${fmt(d)}`} maxLength={3} className={`${campo} w-10 text-center uppercase`} placeholder={feriasDe(st, c.mat, d) ? "FE" : ""} value={cel[k] ?? ""} onChange={(e) => setCel((a) => ({ ...a, [k]: e.target.value }))} />}
+                      {feito ? <Cod st={st} cod={feito} /> : d > hoje ? "·" : <input aria-label={`${c.nome} em ${fmt(d)}`} maxLength={3} className={`${campo} w-10 text-center uppercase`} placeholder={codigoFixo(st, c, d)?.cod ?? ""} value={cel[k] ?? ""} onChange={(e) => setCel((a) => ({ ...a, [k]: e.target.value }))} />}
                     </td>
                   );
                 })}

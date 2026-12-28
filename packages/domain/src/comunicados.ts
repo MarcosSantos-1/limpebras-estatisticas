@@ -72,12 +72,22 @@ export function comValidarArquivo(nome: string, by: Uint8Array): string | null {
 }
 
 export const comDest = (c: Comunicado, mat: string) => c.dest.find((d) => d.mat === mat);
-export const comPodeVer = (u: Usuario, c?: Comunicado) => !!c && (c.rem === u.mat || u.perfil === "RH" || !!comDest(c, u.mat));
-export const comPodeAcompanhar = (u: Usuario, c?: Comunicado) => !!c && (c.rem === u.mat || u.perfil === "RH");
+export const comPodeVer = (u: Usuario, c?: Comunicado) => !!c && !c.apagado && (c.rem === u.mat || u.perfil === "RH" || !!comDest(c, u.mat));
+export const comPodeAcompanhar = (u: Usuario, c?: Comunicado) => !!c && !c.apagado && (c.rem === u.mat || u.perfil === "RH");
+/** Só quem enviou, e só enquanto nenhum destinatário leu. */
+export const comPodeApagar = (u: Usuario, c?: Comunicado) => !!c && !c.apagado && c.rem === u.mat && !c.dest.some((d) => d.lido);
+export function comApagar(c: Contexto, id: string): { erro: string } | { msg: string } {
+  const com = c.st.com.find((x) => x.id === id);
+  if (!com || com.apagado || com.rem !== c.u.mat) return { erro: "Só quem enviou o comunicado pode apagá-lo." };
+  if (!comPodeApagar(c.u, com)) return { erro: "Este comunicado já foi lido por algum destinatário e não pode mais ser apagado." };
+  com.apagado = c.agora;
+  c.aud("Apagou comunicado antes da leitura", `Comunicado ${comCod(com)}`, `“${com.titulo}” · enviado em ${fmtEm(com.em)} · ${com.dest.length} destinatário(s)`, "apagado");
+  return { msg: "Comunicado apagado. Ele não aparece mais para os destinatários." };
+}
 export function comLer(c: Contexto, id: string) {
   const com = c.st.com.find((x) => x.id === id);
   const d = com && comDest(com, c.u.mat);
-  if (!com || !d || d.lido) return;
+  if (!com || com.apagado || !d || d.lido) return;
   d.lido = c.agora;
   c.aud("Leu comunicado", `Comunicado ${comCod(com)}`, "Não lido", `Lido em ${fmtEm(d.lido)}`);
 }
@@ -91,4 +101,4 @@ export function comLembrar(c: Contexto, id: string): { erro: string } | { msg: s
   c.aud("Lembrou leitura de comunicado", `Comunicado ${comCod(com)}`, "", `${pend.length} pessoa(s) avisada(s)`);
   return { msg: `Lembrete enviado a ${pend.length} pessoa(s).` };
 }
-export const comNaoLidos = (st: Estado, u: Usuario) => st.com.filter((c) => comDest(c, u.mat) && !comDest(c, u.mat)!.lido).length;
+export const comNaoLidos = (st: Estado, u: Usuario) => st.com.filter((c) => !c.apagado && comDest(c, u.mat) && !comDest(c, u.mat)!.lido).length;

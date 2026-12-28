@@ -1,14 +1,14 @@
 "use client";
 
 import {
-  type Reembolso, type StatusReemb, DSEM, OPC_CONTATO, ROT_ALERTA, ST_REEMB, TEXTO_CONSEC_RH, alertasDia, casosConsecutivos, colab, colabsLote, compDe, coordResp, diaSemana, fichaDe, fmt, fmtEm, fmtL, lote as acharLote, lotesCoordResp, lotesEnc, nomeU,
+  type Reembolso, type StatusReemb, DSEM, OPC_CONTATO, ROT_ALERTA, ST_REEMB, TEXTO_CONSEC_RH, alertasDia, casosConsecutivos, colab, colabsLote, compDe, coordResp, diaSemana, fichaDe, fmt, fmtEm, fmtL, lote as acharLote, type Lote, lotesCoordResp, lotesEnc, motivoFinalDe, nomeU,
 } from "@limpebras/domain";
 import { useMemo, useState } from "react";
 import { Abas, Aviso, BuscaPessoa, Button, Cartao, Data, Escolha, Etiqueta, Filtros, Indicadores, Tabela, Texto, Titulo, abrirJanela, campoMotivo } from "@/components/ui";
 import { agir } from "@/lib/loja";
 import { ir } from "@/lib/rota";
 import { fila } from "./campo";
-import { Status, type Tela, compAtual, mudar, opcoesComp, opcoesLote, resumoAlertas } from "./comum";
+import { Status, type Tela, compAtual, mudar, opcoesComp, opcoesLote, opcoesUsuarios, resumoAlertas } from "./comum";
 
 /* ---------- coordenador e gerência ---------- */
 function diasComAlerta({ st, hoje }: Tela, comp: string, lote?: string) {
@@ -74,15 +74,32 @@ export function Analise(t: Tela) {
 export function Acompanhamentos(t: Tela) {
   const { st, u } = t;
   const rh = u.perfil === "RH";
-  const casos = useMemo(() => casosConsecutivos(st), [st]);
+  const { p } = t.rota;
+  const base = useMemo(() => casosConsecutivos(st), [st]);
+  const todos = base.filter((c) => {
+    const L = acharLote(st, c.lote);
+    return (!p.lote || c.lote === p.lote) && (!p.fiscal || L?.fiscal === p.fiscal) && (!p.enc || L?.enc === p.enc);
+  });
+  const com = (k: "fiscal" | "enc") => opcoesUsuarios(st.usuarios.filter((x) => st.lotes.some((l) => l[k] === x.mat)));
+  const final = (key: string) => fichaDe(st, key).status === "FINALIZADO";
+  const aba = p.aba === "final" ? "final" : "andamento";
+  const nFinal = todos.filter((c) => final(c.key)).length;
+  const casos = todos.filter((c) => final(c.key) === (aba === "final"));
   return (
     <>
       <Titulo sub="Aberto automaticamente na 3ª falta injustificada seguida. A ficha nunca desliga nem classifica: a decisão é do RH.">Acompanhamento de ausências{rh ? "" : " (consulta)"}</Titulo>
       <Aviso tom="alerta"><b>{TEXTO_CONSEC_RH[0]}</b><p className="mt-1 whitespace-pre-line">{TEXTO_CONSEC_RH[1]}</p></Aviso>
+      <Filtros>
+        <Escolha rotulo="Lote" vazio="Todos os lotes" valor={p.lote ?? ""} opcoes={opcoesLote(st.lotes)} onChange={(v) => mudar(t.rota, { lote: v })} />
+        <Escolha rotulo="Orientador" vazio="Todos os orientadores" valor={p.fiscal ?? ""} opcoes={com("fiscal")} onChange={(v) => mudar(t.rota, { fiscal: v })} />
+        <Escolha rotulo="Encarregado" vazio="Todos os encarregados" valor={p.enc ?? ""} opcoes={com("enc")} onChange={(v) => mudar(t.rota, { enc: v })} />
+      </Filtros>
+      <Abas atual={aba} onChange={(v) => mudar(t.rota, { aba: v })} itens={[{ id: "andamento", rotulo: `Em andamento (${todos.length - nFinal})` }, { id: "final", rotulo: `Finalizado (${nFinal})` }]} />
       <Cartao>
         <Tabela
-          vazio="Nenhuma sequência de 3 faltas."
-          cab={["Colaborador", "Lote", "Faltas", "Situação", "Último registro", ""]}
+          key={aba}
+          vazio={aba === "final" ? "Nenhum acompanhamento finalizado." : "Nenhum acompanhamento em andamento."}
+          cab={["Colaborador", "Lote", "Faltas", "Situação", ...(aba === "final" ? ["Motivo da finalização"] : []), ...(rh ? ["Último registro", ""] : [])]}
           linhas={casos.map((c) => {
             const f = fichaDe(st, c.key);
             const ult = f.eventos.at(-1);
@@ -101,11 +118,20 @@ export function Acompanhamentos(t: Tela) {
               abrirJanela({
                 titulo: `Finalizar acompanhamento · ${c.mat}`,
                 campos: [
-                  { k: "enc", tipo: "escolha", rotulo: "Motivo do encerramento", inicial: "Colaborador retornou ao trabalho", opcoes: ["Colaborador retornou ao trabalho", "Ausência justificada (documento recebido)", "Lançamentos corrigidos (não eram faltas)", "Encaminhado para as medidas cabíveis (fora do sistema)", "Outro motivo"].map((x) => ({ id: x, rotulo: x })) },
+                  { k: "enc", tipo: "escolha", rotulo: "Motivo do encerramento", inicial: "Colaborador retornou ao trabalho", opcoes: ["Colaborador retornou ao trabalho", "Ausência justificada (documento recebido)", "Lançamentos corrigidos (não eram faltas)", "Encaminhado para as medidas cabíveis (fora do sistema)", "Aplicado abandono", "Outro motivo"].map((x) => ({ id: x, rotulo: x })) },
                   campoMotivo("Detalhes"),
                 ],
                 ok: "Finalizar",
                 aoConfirmar: (v) => agir({ tipo: "acomp.finalizar", key: c.key, encerramento: v.enc!, motivo: v.motivo! }),
+              });
+            const registros = () =>
+              abrirJanela({
+                titulo: `Registros · ${c.mat} ${c.nome}`,
+                corpo: (
+                  <ul className="tempo pequeno">
+                    {[...f.eventos].reverse().map((e, i) => <li key={i}><b>{e.tipo}</b><span className="muted">{fmtEm(e.em)} · {nomeU(st, e.por)}</span><p>{e.texto}</p></li>)}
+                  </ul>
+                ),
               });
             return {
               key: c.key,
@@ -113,9 +139,15 @@ export function Acompanhamentos(t: Tela) {
                 `${c.mat} ${c.nome}`,
                 c.lote,
                 c.datas.map(fmt).join(", "),
-                <Etiqueta key="s" tom={f.status === "FINALIZADO" ? "ok" : f.eventos.length ? "info" : "alerta"}>{f.status === "FINALIZADO" ? "Finalizado" : f.eventos.length ? "Em acompanhamento" : "Aberto"}</Etiqueta>,
+                <Etiqueta key="s" tom={f.status === "FINALIZADO" ? "ok" : f.status === "EM_ACOMPANHAMENTO" ? "info" : "alerta"}>{f.status === "FINALIZADO" ? "Finalizado" : f.status === "EM_ACOMPANHAMENTO" ? "Em acompanhamento" : "Aberto"}</Etiqueta>,
+                ...(aba === "final" ? [motivoFinalDe(f) || "—"] : []),
+                ...(rh ? [
                 ult ? <div key="u" className="max-w-xs text-xs">{ult.tipo}: {ult.texto}<p className="text-muted">{fmtEm(ult.em)} · {nomeU(st, ult.por)}</p></div> : "—",
-                rh && f.status !== "FINALIZADO" ? <div key="a" className="flex gap-1"><Button size="sm" variant="secondary" onPress={contato}>Contato</Button><Button size="sm" variant="tertiary" onPress={finalizar}>Finalizar</Button></div> : "",
+                <div key="a" className="flex flex-wrap gap-1">
+                  {f.status !== "FINALIZADO" && <><Button size="sm" variant="secondary" onPress={contato}>Contato</Button><Button size="sm" variant="tertiary" onPress={finalizar}>Finalizar</Button></>}
+                  {f.eventos.length > 0 && <Button size="sm" variant="ghost" onPress={registros}>Registros</Button>}
+                </div>,
+                ] : []),
               ],
             };
           })}
@@ -150,54 +182,66 @@ function TabelaReemb({ t, lista, botoes, vazio }: { t: Tela; lista: Reembolso[];
   return (
     <Tabela
       vazio={vazio}
-      cab={["Nº", "Colaborador", "Lote", "Data", "Motivo", "Encarregado", "Situação", "Valor", ""]}
+      cab={["Nº", "Colaborador", "Lote", "Data", "Motivo", "Solicitante", "Situação", "Valor", ""]}
       linhas={lista.map((r) => ({ key: r.id, cel: [`#${r.num}`, `${r.mat} ${colab(st, r.mat)?.nome ?? ""}`, r.lote, fmtL(r.data), <div key="m" className="max-w-56 text-xs">{r.motivo}</div>, nomeU(st, r.enc), <StatusR key="s" s={r.status} />, reais(r.valor), <div key="b" className="flex flex-wrap gap-1">{botoes(r)}<Button size="sm" variant="ghost" onPress={() => historico(r)}>Histórico</Button></div>] }))}
     />
   );
 }
 
 const devolverR = (r: Reembolso) =>
-  abrirJanela({ titulo: `Devolver reembolso #${r.num} ao encarregado`, campos: [campoMotivo("O que o encarregado precisa corrigir ou informar")], ok: "Devolver", perigo: true, aoConfirmar: (v) => agir({ tipo: "reemb.devolver", id: r.id, motivo: v.motivo! }) });
+  abrirJanela({ titulo: `Devolver reembolso #${r.num} para correção`, campos: [campoMotivo("O que precisa ser corrigido ou informado")], ok: "Devolver", perigo: true, aoConfirmar: (v) => agir({ tipo: "reemb.devolver", id: r.id, motivo: v.motivo! }) });
 
-export function ReembolsoEncarregado(t: Tela) {
-  const { st, u, hoje, ordem } = t;
+const corrigirR = (r: Reembolso, hoje: string) =>
+  abrirJanela({
+    titulo: `Corrigir reembolso #${r.num}`,
+    corpo: <Aviso tom="alerta">Devolvido: {r.hist.filter((h) => h.motivo).at(-1)?.motivo}</Aviso>,
+    campos: [{ k: "data", tipo: "data", rotulo: "Data de referência", inicial: r.data, max: hoje }, { k: "motivo", tipo: "area", rotulo: "Motivo", inicial: r.motivo }],
+    ok: "Reenviar",
+    aoConfirmar: (v) => agir({ tipo: "reemb.corrigir", id: r.id, data: v.data!, motivo: v.motivo! }),
+  });
+
+/** Formulário de quem solicita: o encarregado ou, no lote sem encarregado, o Coordenador responsável. */
+function NovaSolicitacao({ t, lotes, titulo, enviar, aviso }: { t: Tela; lotes: Lote[]; titulo: string; enviar: string; aviso?: string }) {
+  const { st, hoje, ordem } = t;
   const [mat, setMat] = useState("");
   const [data, setData] = useState(hoje);
   const [motivo, setMotivo] = useState("");
-  const pessoas = lotesEnc(st, u, hoje).flatMap((L) => colabsLote(st, L.id, ordem)).map((c) => ({ mat: c.mat, nome: c.nome, extra: `lote ${c.lote}` }));
-  const meus = st.reemb.filter((r) => r.enc === u.mat).sort((a, b) => b.num - a.num);
-  const corrigir = (r: Reembolso) =>
-    abrirJanela({
-      titulo: `Corrigir reembolso #${r.num}`,
-      corpo: <Aviso tom="alerta">Devolvido: {r.hist.filter((h) => h.motivo).at(-1)?.motivo}</Aviso>,
-      campos: [{ k: "data", tipo: "data", rotulo: "Data de referência", inicial: r.data, max: hoje }, { k: "motivo", tipo: "area", rotulo: "Motivo", inicial: r.motivo }],
-      ok: "Reenviar",
-      aoConfirmar: (v) => agir({ tipo: "reemb.corrigir", id: r.id, data: v.data!, motivo: v.motivo! }),
-    });
+  const pessoas = lotes.flatMap((L) => colabsLote(st, L.id, ordem)).map((c) => ({ mat: c.mat, nome: c.nome, extra: `lote ${c.lote}` }));
   return (
-    <>
-      <Titulo sub="Você solicita; o coordenador aprova e o RH calcula o valor e finaliza.">Reembolsos</Titulo>
-      <Cartao titulo="Nova solicitação">
+      <Cartao titulo={titulo}>
+        {aviso && <p className="mb-3 text-sm text-muted">{aviso}</p>}
         <div className="grid gap-3 md:grid-cols-2">
           <BuscaPessoa rotulo="Colaborador" pessoas={pessoas} valor={mat} onChange={setMat} />
           <Data rotulo="Data de referência" valor={data} max={hoje} onChange={setData} />
-          <div className="md:col-span-2"><Texto rotulo="Motivo" valor={motivo} onChange={setMotivo} dica="O que foi pago e por quê (mínimo 10 caracteres)" /></div>
+          <div className="md:col-span-2"><Texto rotulo="Motivo" valor={motivo} onChange={setMotivo} dica="O que foi pago e por quê" /></div>
         </div>
-        <Button className="mt-3" isDisabled={!mat || motivo.trim().length < 10} onPress={async () => { const r = await agir({ tipo: "reemb.criar", mat, data, motivo }); if (!r.erro) { setMat(""); setMotivo(""); } }}>Enviar ao coordenador</Button>
+        <Button className="mt-3" isDisabled={!mat || !motivo.trim()} onPress={async () => { const r = await agir({ tipo: "reemb.criar", mat, data, motivo }); if (!r.erro) { setMat(""); setMotivo(""); } }}>{enviar}</Button>
       </Cartao>
+  );
+}
+
+export function ReembolsoEncarregado(t: Tela) {
+  const { st, u, hoje } = t;
+  const meus = st.reemb.filter((r) => r.enc === u.mat).sort((a, b) => b.num - a.num);
+  return (
+    <>
+      <Titulo sub="Você solicita; o coordenador aprova e o RH calcula o valor e finaliza.">Reembolsos</Titulo>
+      <NovaSolicitacao t={t} lotes={lotesEnc(st, u, hoje)} titulo="Nova solicitação" enviar="Enviar ao coordenador" />
       <Cartao titulo="Minhas solicitações">
-        <TabelaReemb t={t} lista={meus} vazio="Nenhuma solicitação." botoes={(r) => r.status === "DEVOLVIDA" && <Button size="sm" onPress={() => corrigir(r)}>Corrigir</Button>} />
+        <TabelaReemb t={t} lista={meus} vazio="Nenhuma solicitação." botoes={(r) => r.status === "DEVOLVIDA" && <Button size="sm" onPress={() => corrigirR(r, hoje)}>Corrigir</Button>} />
       </Cartao>
     </>
   );
 }
 
 export function ReembolsoGerencial(t: Tela) {
-  const { st, u, rota } = t;
+  const { st, u, hoje, rota } = t;
   const ger = u.perfil === "GERENCIA";
+  const semEnc = lotesCoordResp(st, u);
   const aba = rota.p.aba || "aguard";
-  const meu = (r: Reembolso) => coordResp(st, acharLote(st, r.lote)) === u.mat;
-  const lista = st.reemb.filter((r) => (aba === "aguard" ? r.status === "ENVIADA" && (ger || meu(r)) : aba === "aprov" ? ["AGUARDANDO_RH", "EM_ANALISE_RH", "FINALIZADA"].includes(r.status) : true)).sort((a, b) => a.num - b.num);
+  const meu = (r: Reembolso) => coordResp(st, acharLote(st, r.lote)) === u.mat && r.enc !== u.mat;
+  const temMinhas = semEnc.length > 0 || st.reemb.some((r) => r.enc === u.mat);
+  const lista = st.reemb.filter((r) => (aba === "aguard" ? r.status === "ENVIADA" && (ger || meu(r)) : aba === "aprov" ? ["AGUARDANDO_RH", "EM_ANALISE_RH", "FINALIZADA"].includes(r.status) : aba === "minhas" ? r.enc === u.mat : true)).sort((a, b) => a.num - b.num);
   const aprovar = (r: Reembolso) =>
     abrirJanela({ titulo: `Aprovar reembolso #${r.num}?`, corpo: <><p>Ao aprovar, segue automaticamente para o RH.</p><p><b>Motivo:</b> {r.motivo}</p></>, ok: "Aprovar", aoConfirmar: () => agir({ tipo: "reemb.aprovar", id: r.id }) });
   const observar = (r: Reembolso) =>
@@ -205,28 +249,32 @@ export function ReembolsoGerencial(t: Tela) {
   return (
     <>
       <Titulo sub={ger ? "A aprovação é do Coordenador e o cálculo é do RH. Você acompanha e registra observações." : "Você aprova só os reembolsos dos lotes em que é o Coordenador responsável."}>Reembolsos</Titulo>
-      <Abas atual={aba} onChange={(v) => mudar(rota, { aba: v })} itens={[{ id: "aguard", rotulo: ger ? "Com o Coordenador" : "Aguardando você" }, { id: "aprov", rotulo: "Aprovadas" }, { id: "todas", rotulo: "Todas" }]} />
+      {semEnc.length > 0 && <NovaSolicitacao t={t} lotes={semEnc} titulo="Solicitar reembolso · lotes sem encarregado" enviar="Enviar ao RH" aviso={`Lote(s) ${semEnc.map((l) => l.id).join(", ")}. Como você também é quem aprova, a solicitação segue direto ao RH.`} />}
+      <Abas atual={aba} onChange={(v) => mudar(rota, { aba: v })} itens={[{ id: "aguard", rotulo: ger ? "Com o Coordenador" : "Aguardando você" }, { id: "aprov", rotulo: "Aprovadas" }, ...(temMinhas ? [{ id: "minhas", rotulo: "Minhas solicitações" }] : []), { id: "todas", rotulo: "Todas" }]} />
       <Cartao>
         <TabelaReemb
           t={t}
           lista={lista}
           vazio="Nada nesta aba."
-          botoes={(r) => (ger ? <Button size="sm" variant="secondary" onPress={() => observar(r)}>Observação</Button> : r.status === "ENVIADA" && meu(r) && <><Button size="sm" onPress={() => aprovar(r)}>Aprovar</Button><Button size="sm" variant="danger-soft" onPress={() => devolverR(r)}>Devolver</Button></>)}
+          botoes={(r) => (ger ? <Button size="sm" variant="secondary" onPress={() => observar(r)}>Observação</Button> : r.status === "DEVOLVIDA" && r.enc === u.mat ? <Button size="sm" onPress={() => corrigirR(r, hoje)}>Corrigir</Button> : r.status === "ENVIADA" && meu(r) && <><Button size="sm" onPress={() => aprovar(r)}>Aprovar</Button><Button size="sm" variant="danger-soft" onPress={() => devolverR(r)}>Devolver</Button></>)}
         />
       </Cartao>
     </>
   );
 }
 
+const reabrirR = (r: Reembolso) =>
+  abrirJanela({ titulo: `Reabrir reembolso #${r.num}?`, corpo: <p>Volta para “Em análise pelo RH” com o valor de <b>{reais(r.valor)}</b> e o histórico mantidos. Quem solicitou é avisado.</p>, campos: [campoMotivo("Motivo da reabertura")], ok: "Reabrir", aoConfirmar: (v) => agir({ tipo: "reemb.reabrir", id: r.id, motivo: v.motivo! }) });
+
 export function ReembolsoRH(t: Tela) {
-  const { st, rota } = t;
+  const { st, u, rota } = t;
   const aba = rota.p.aba || "aguard";
   const comRH = (r: Reembolso) => r.status === "AGUARDANDO_RH" || r.status === "EM_ANALISE_RH";
   const lista = st.reemb.filter((r) => (aba === "aguard" ? comRH(r) : aba === "final" ? r.status === "FINALIZADA" : true)).sort((a, b) => a.num - b.num);
   const valor = (r: Reembolso) =>
     abrirJanela({ titulo: `Valor do reembolso #${r.num}`, corpo: <p><b>Motivo:</b> {r.motivo}</p>, campos: [{ k: "valor", tipo: "texto", rotulo: "Valor calculado (R$)", dica: "125,40", inicial: r.valor?.toFixed(2).replace(".", ",") }], ok: "Registrar valor", aoConfirmar: (v) => agir({ tipo: "reemb.valor", id: r.id, valor: v.valor! }) });
   const finalizar = (r: Reembolso) =>
-    abrirJanela({ titulo: `Finalizar reembolso #${r.num}?`, corpo: <p>Valor: <b>{reais(r.valor)}</b>. Depois de finalizada, a solicitação não muda mais.</p>, campos: [{ k: "res", tipo: "texto", rotulo: "Resultado (opcional)", dica: "Incluído na folha de dezembro" }], ok: "Finalizar", aoConfirmar: (v) => agir({ tipo: "reemb.finalizar", id: r.id, resultado: v.res }) });
+    abrirJanela({ titulo: `Finalizar reembolso #${r.num}?`, corpo: <p>Valor: <b>{reais(r.valor)}</b>. Depois de finalizada, só muda se o RH reabrir, com motivo.</p>, campos: [{ k: "res", tipo: "texto", rotulo: "Resultado (opcional)", dica: "Incluído na folha de dezembro" }], ok: "Finalizar", aoConfirmar: (v) => agir({ tipo: "reemb.finalizar", id: r.id, resultado: v.res }) });
   return (
     <>
       <Titulo sub="Chegam depois da aprovação do coordenador. O RH calcula, finaliza ou pede correção.">Reembolsos — etapa do RH</Titulo>
@@ -236,7 +284,7 @@ export function ReembolsoRH(t: Tela) {
           t={t}
           lista={lista}
           vazio="Nada nesta aba."
-          botoes={(r) => comRH(r) && <><Button size="sm" onPress={() => valor(r)}>{r.valor ? "Alterar valor" : "Registrar valor"}</Button>{!!r.valor && <Button size="sm" variant="secondary" onPress={() => finalizar(r)}>Finalizar</Button>}<Button size="sm" variant="danger-soft" onPress={() => devolverR(r)}>Pedir correção</Button></>}
+          botoes={(r) => r.status === "FINALIZADA" ? r.enc !== u.mat && <Button size="sm" variant="secondary" onPress={() => reabrirR(r)}>Reabrir</Button> : comRH(r) && <><Button size="sm" onPress={() => valor(r)}>{r.valor ? "Alterar valor" : "Registrar valor"}</Button>{!!r.valor && <Button size="sm" variant="secondary" onPress={() => finalizar(r)}>Finalizar</Button>}<Button size="sm" variant="danger-soft" onPress={() => devolverR(r)}>Pedir correção</Button></>}
         />
       </Cartao>
     </>

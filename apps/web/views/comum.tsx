@@ -44,16 +44,28 @@ export const SemLote = () => (
 
 export const Status = ({ s }: { s: string }) => <Etiqueta tom={STATUS[s]!.c}>{STATUS[s]!.t}</Etiqueta>;
 
-export function BlocoAlerta({ a, rh, semContagem, nome }: { a: Alerta; rh?: boolean; semContagem?: boolean; nome?: boolean }) {
+function GrupoAlerta({ g, rh, semContagem }: { g: Alerta[]; rh?: boolean; semContagem?: boolean }) {
+  const a = g[0]!;
   const [titulo, texto] = a.tipo === "CONSEC" && rh ? TEXTO_CONSEC_RH : [a.titulo, a.texto];
   // O Orientador não vê a contagem de faltas nem a medida de referência.
   const esconder = a.tipo === "FALTA" && semContagem;
+  // Quem tem a mesma orientação fica na mesma lista; o texto não se repete por pessoa.
+  const partes = new Map<string, Alerta[]>();
+  for (const x of g) partes.set(esconder ? "" : x.linha, [...(partes.get(esconder ? "" : x.linha) ?? []), x]);
+  // Orientação individual (contagem de faltas, por exemplo) vai na linha da pessoa.
+  const individual = partes.size > 1 && [...partes.values()].every((p) => p.length === 1);
   return (
     <div className={`alerta-lanc t-${a.tipo.toLowerCase()}`}>
-      <b>⚠ {titulo}</b>
-      {nome && <span className="pequeno"> · <span className="num">{a.mat}</span> {a.nome}</span>}
-      {!esconder && <p className="pequeno">{a.linha}</p>}
-      {texto !== a.linha && (
+      <b>⚠ {titulo}</b> <span className="pequeno">· {g.length} colaborador{g.length > 1 ? "es" : ""}</span>
+      {[...partes].map(([linha, p]) => (
+        <div key={linha} className="mt-1">
+          {linha && !individual && <p className="pequeno">{linha}</p>}
+          <ul className="pequeno mt-1 flex flex-col gap-0.5">
+            {p.map((x) => <li key={x.mat}><b className="num">{x.mat}</b> {x.nome}{individual && ` — ${linha}`}</li>)}
+          </ul>
+        </div>
+      ))}
+      {!partes.has(texto) && (
         <details>
           <summary className="pequeno">Ver orientação completa</summary>
           <p className="pequeno pre">{texto}</p>
@@ -62,13 +74,19 @@ export function BlocoAlerta({ a, rh, semContagem, nome }: { a: Alerta; rh?: bool
     </div>
   );
 }
+/** Alerta na linha da pessoa: só o título. A orientação aparece uma vez, no quadro do dia. */
+export const MarcaAlerta = ({ a }: { a: Alerta }) => <div className={`alerta-lanc t-${a.tipo.toLowerCase()}`}><b>⚠ {a.titulo}</b></div>;
+
+/** Alertas do mesmo motivo aparecem uma vez só, com a relação de matrículas e nomes. */
 export function CartaoAlertas({ lista, rh, semContagem }: { lista: Alerta[]; rh?: boolean; semContagem?: boolean }) {
   if (!lista.length) return null;
+  const grupos = new Map<Alerta["tipo"], Alerta[]>();
+  for (const a of lista) grupos.set(a.tipo, [...(grupos.get(a.tipo) ?? []), a]);
   return (
-    <div className="aviso alerta" role="status">
-      <b>⚠ Alertas deste dia ({lista.length})</b> <span className="pequeno">— orientação; não impedem o lançamento nem a aprovação.</span>
+    <div className="aviso alerta" style={{ display: "block" }} role="status">
+      <b>⚠ Alertas deste dia ({grupos.size})</b> <span className="pequeno">— orientação; não impedem o lançamento nem a aprovação.</span>
       <div className="mt-2 flex flex-col gap-2">
-        {lista.map((a, i) => <BlocoAlerta key={i} a={a} rh={rh} semContagem={semContagem} nome />)}
+        {[...grupos].map(([tipo, g]) => <GrupoAlerta key={tipo} g={g} rh={rh} semContagem={semContagem} />)}
       </div>
     </div>
   );

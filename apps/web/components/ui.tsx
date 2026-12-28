@@ -536,7 +536,7 @@ export function abrirJanela(p: Pedido | null) {
   pedido = p && { ...p, n: ++serie };
   ouvintes.forEach((f) => f());
 }
-export const campoMotivo = (rotulo = "Motivo (mínimo 10 caracteres)"): CampoJanela => ({ k: "motivo", tipo: "area", rotulo });
+export const campoMotivo = (rotulo = "Motivo"): CampoJanela => ({ k: "motivo", tipo: "area", rotulo });
 
 function Formulario({ p }: { p: Pedido }) {
   const [v, setV] = useState<Record<string, string>>(() => Object.fromEntries((p.campos ?? []).map((c) => [c.k, c.inicial ?? ""])));

@@ -2,10 +2,10 @@ export type Perfil = "RH" | "SUPERVISOR" | "GERENCIA" | "ENCARREGADO" | "FISCAL"
 
 export type Usuario = { mat: string; nome: string; perfil: Perfil; ativo: boolean; ultimo?: string };
 export type Lote = { id: string; nome: string; unidade?: string; unidadeNome?: string; fiscal: string; enc: string; coord: string };
-export type Colaborador = { mat: string; nome: string; cargo: string; lote: string; unidade?: string; ativo: boolean; folga?: number[]; escala?: string; situacao?: string; admissao?: string };
+export type Colaborador = { mat: string; nome: string; cargo: string; lote: string; unidade?: string; ativo: boolean; folga?: number[]; escala?: string; situacao?: string; admissao?: string; /** Último dia de trabalho: depois dele não há preenchimento. */ desligado?: string };
 export type Ferias = { id: string; mat: string; ini: string; fim: string; por?: string; ativo: boolean; obs?: string };
 export type Atestado = { id: string; mat: string; ini: string; fim: string; ativo: boolean; origem?: string };
-export type Afastamento = { id: string; mat: string; ini: string; retorno?: string | null; situacao?: string; ativo: boolean };
+export type Afastamento = { id: string; mat: string; ini: string; /** Primeiro dia de volta. */ retorno?: string | null; situacao?: string; cod?: "AF" | "SC" | "LIC"; por?: string; ativo: boolean };
 export type Feriado = { data: string; nome: string; abr: string };
 export type Substituicao = { id: string; titular: string; subst: string; ini: string; fim: string; motivo: string; por: string; ativo: boolean };
 export type Codigo = { cod: string; nome: string; motivo: boolean; horario: boolean; ativo: boolean; cor: string; seq?: boolean; automatico?: boolean };
@@ -18,10 +18,10 @@ export type Estatistica = { lote: string; data: string; status: StatusDia; itens
 
 export type StatusReemb = "ENVIADA" | "DEVOLVIDA" | "AGUARDANDO_RH" | "EM_ANALISE_RH" | "FINALIZADA";
 export type Reembolso = { id: string; num: number; mat: string; lote: string; data: string; motivo: string; status: StatusReemb; enc: string; criado: string; hist: Evento[]; valor?: number | null; calcPor?: string | null; calcEm?: string | null };
-export type Ficha = { status: "ABERTO" | "EM_ACOMPANHAMENTO" | "FINALIZADO"; eventos: { em: string; por: string; tipo: string; texto: string }[] };
+export type Ficha = { status: "ABERTO" | "EM_ACOMPANHAMENTO" | "FINALIZADO"; eventos: { em: string; por: string; tipo: string; texto: string }[]; /** Motivo da finalização: todos os que consultam veem. Os eventos (contatos) são só do RH. */ motivoFinal?: string };
 
 export type Anexo = { id: string; nome: string; ext: string; tipo: string; tam: number; sha?: string };
-export type Comunicado = { id: string; num: number; titulo: string; texto: string; rem: string; remNome: string; remPerfil: Perfil; em: string; importante?: boolean; anexos: Anexo[]; dest: { mat: string; perfil: Perfil; lido: string | null }[] };
+export type Comunicado = { id: string; num: number; titulo: string; texto: string; rem: string; remNome: string; remPerfil: Perfil; em: string; importante?: boolean; anexos: Anexo[]; dest: { mat: string; perfil: Perfil; lido: string | null }[]; /** Apagado por quem enviou, antes de qualquer leitura: some para todos e o registro fica guardado. */ apagado?: string };
 
 export type ImportacaoRH = { id: string; em: string; por: string; arquivo: string; formato: string; ini: string; fim: string; lotes: string[]; n: number; ignorados: number; enviados: string[]; rascunho: string[] };
 export type Config = { devolucaoRH: "FISCAL" | "ENCARREGADO"; etapaEspecial: boolean; tentativas1: number; tentativas2: number; feriadosAuto?: number[] };

@@ -1,6 +1,6 @@
 /** Excel e PDF gerados no próprio aparelho. As bibliotecas só são carregadas quando usadas. */
 import {
-  type Comunicado, type Estado, type Lote, type Relatorio, type Usuario, APP_NOME, COM_ROT, DSEM, DSEM_L, MARCA_PDF, MARCA_XLSX, agoraSP, codigoRel, colabsLote, comCod, diaSemana, diasEntre, ehFalta, est, feriado, feriasDe, fmt, fmtEm, fmtL, hojeSP, lote, nomeU, periodoRelOk, vermelho,
+  type Comunicado, type Estado, type Lote, type Relatorio, type Usuario, APP_NOME, COM_ROT, DSEM, DSEM_L, MARCA_PDF, MARCA_XLSX, agoraSP, codigoFixo, codigoRel, comCod, diaSemana, diasEntre, ehFalta, est, feriado, fmt, fmtEm, fmtL, hojeSP, lote, nomeU, periodoRelOk, pessoasPeriodo, vermelho,
 } from "@limpebras/domain";
 
 export function baixar(nome: string, blob: Blob) {
@@ -28,7 +28,7 @@ export async function gerarExcel(st: Estado, u: Usuario, tipo: "preenchido" | "b
   const hoje = hojeSP();
   const ordenados = [...lotes].sort((a, b) => a.id.localeCompare(b.id));
   const linhas = ordenados.flatMap((L) =>
-    colabsLote(st, L.id).map((c) => ({
+    pessoasPeriodo(st, L.id, dias, undefined, tipo === "preenchido").map((c) => ({
       lote: L.id,
       mat: c.mat,
       nome: c.nome,
@@ -242,7 +242,7 @@ export async function pdfBranco(st: Estado, u: Usuario, ini: string, fim: string
   const estilo = { fontSize: curto ? 6.5 : 8, cellPadding: 1, halign: "center" as const, valign: "middle" as const, lineColor: [100, 116, 139] as [number, number, number], lineWidth: 0.2, minCellHeight: 7.5 };
   autoTable(doc, {
     head: [["Matrícula", "Nome", ...dias.map((d) => `${curto ? DSEM[diaSemana(d)]![0] : DSEM[diaSemana(d)]}\n${curto ? d.slice(8) : fmt(d)}`)]],
-    body: colabsLote(st, L.id).map((c) => [c.mat, c.nome, ...dias.map((d) => (feriasDe(st, c.mat, d) ? "FE" : ""))]),
+    body: pessoasPeriodo(st, L.id, dias, undefined, false).map((c) => [c.mat, c.nome, ...dias.map((d) => codigoFixo(st, c, d)?.cod ?? "")]),
     startY: 25,
     margin: { left: M, right: M, top: 25, bottom: 24 },
     theme: "grid",

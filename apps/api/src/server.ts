@@ -216,6 +216,8 @@ app.post("/acao", { bodyLimit: 4 * 1024 * 1024 }, async (req, res) => {
     }
     await gravarDiferencas(tx, antes, st);
     await gravarRastros(tx, st);
+    // O aviso traz o título: comunicado apagado some também das notificações.
+    if (acao.tipo === "comunicado.apagar" && !r.erro) await tx.delete(notificacoes).where(eq(notificacoes.key, `com:${acao.id}`));
     let codigos: { mat: string; nome: string; codigo: string }[] | undefined;
     const novos = "novosUsuarios" in r ? r.novosUsuarios ?? [] : [];
     if (novos.length) {
@@ -247,9 +249,9 @@ const corpoUsuario = z.discriminatedUnion("op", [
   z.object({ op: z.literal("codigo"), mat: z.string(), motivo: z.string().trim().max(300).optional() }),
   z.object({ op: z.literal("ver"), mat: z.string() }),
   z.object({ op: z.literal("lote"), mats: z.array(z.string().max(12)).min(1).max(200) }),
-  z.object({ op: z.literal("resetar"), mat: z.string(), motivo: z.string().trim().min(10, "Escreva o motivo com pelo menos 10 caracteres.") }),
-  z.object({ op: z.literal("bloquear"), mat: z.string(), motivo: z.string().trim().min(10, "Escreva o motivo com pelo menos 10 caracteres.") }),
-  z.object({ op: z.literal("liberar"), mat: z.string(), motivo: z.string().trim().min(10, "Escreva o motivo com pelo menos 10 caracteres.") }),
+  z.object({ op: z.literal("resetar"), mat: z.string(), motivo: z.string().trim().min(1, "Escreva o motivo.") }),
+  z.object({ op: z.literal("bloquear"), mat: z.string(), motivo: z.string().trim().min(1, "Escreva o motivo.") }),
+  z.object({ op: z.literal("liberar"), mat: z.string(), motivo: z.string().trim().min(1, "Escreva o motivo.") }),
 ]);
 app.post("/usuarios", async (req, res) => {
   const b = corpoUsuario.safeParse(req.body);

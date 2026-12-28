@@ -1,6 +1,6 @@
 "use client";
 
-import { type Anexo, type Comunicado, type Perfil, COM_HIER, COM_LIM, COM_ROT, comCod, comDest, comDestinatarios, comNaoLidos, comPodeAcompanhar, comPodeVer, comValidarEnvio, difDias, fmt, fmtEm, nomeU, normBusca } from "@limpebras/domain";
+import { type Anexo, type Comunicado, type Perfil, COM_HIER, COM_LIM, COM_ROT, comCod, comDest, comDestinatarios, comNaoLidos, comPodeAcompanhar, comPodeApagar, comPodeVer, comValidarEnvio, difDias, fmt, fmtEm, nomeU, normBusca } from "@limpebras/domain";
 import { BellRing, Inbox, MailOpen, Paperclip, Search, SendHorizontal, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Abas, Area, Aviso, Button, Cartao, Etiqueta, Indicadores, Marca, Tabela, Texto, Titulo, abrirJanela } from "@/components/ui";
@@ -277,6 +277,19 @@ function Leram({ c }: { c: Comunicado }) {
   );
 }
 
+const apagar = (c: Comunicado) =>
+  abrirJanela({
+    titulo: "Apagar comunicado?",
+    corpo: <p>“{c.titulo}” some para os {c.dest.length} destinatário(s). Só é possível enquanto ninguém leu, e a exclusão fica na auditoria.</p>,
+    ok: "Apagar comunicado",
+    perigo: true,
+    aoConfirmar: async () => {
+      const r = await agir({ tipo: "comunicado.apagar", id: c.id });
+      if (!r.erro) ir("com-env");
+      return r;
+    },
+  });
+
 export function Enviados(t: Tela) {
   const { st, u, rota } = t;
   if (!COM_HIER[u.perfil].length && u.perfil !== "RH") return <SemAcesso />;
@@ -312,6 +325,7 @@ export function Leitura(t: Tela) {
         {lidos < c.dest.length && (
           <Button variant="secondary" icone={BellRing} onPress={() => abrirJanela({ titulo: "Lembrar quem não leu?", corpo: <p>{c.dest.length - lidos} pessoa(s) vão receber uma nova notificação com o título do comunicado.</p>, ok: "Enviar lembrete", aoConfirmar: () => agir({ tipo: "comunicado.lembrar", id: c.id }) })}>Lembrar quem não leu</Button>
         )}
+        {comPodeApagar(u, c) && <Button variant="danger-soft" onPress={() => apagar(c)}>Apagar comunicado</Button>}
       </div>
       <Indicadores itens={[["Destinatários", c.dest.length], ["Leram", lidos], ["Não leram", c.dest.length - lidos, c.dest.length > lidos]]} />
       <Abas atual={f} onChange={(v) => mudar(rota, { f: v })} itens={[{ id: "todos", rotulo: "Todos" }, { id: "lidos", rotulo: "Leram" }, { id: "nao", rotulo: "Não leram" }]} />

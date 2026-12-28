@@ -1,4 +1,4 @@
-import { type Estado, type Usuario, addDias, comPodeAcompanhar, consultaGer, ehFalta, lotesEnc, lotesFiscal } from "@limpebras/domain";
+import { type Estado, type Usuario, addDias, comPodeAcompanhar, comPodeVer, consultaGer, ehFalta, lotesEnc, lotesFiscal, motivoFinalDe } from "@limpebras/domain";
 
 /** Recorta o estado para o que cada perfil pode ver. É isto que vai para o aparelho. */
 export function recortar(st: Estado, u: Usuario, hoje: string): Estado {
@@ -22,7 +22,7 @@ export function recortar(st: Estado, u: Usuario, hoje: string): Estado {
   }
 
   const com = st.com
-    .filter((c) => u.perfil === "RH" || c.rem === u.mat || c.dest.some((d) => d.mat === u.mat))
+    .filter((c) => comPodeVer(u, c))
     .map((c) => (comPodeAcompanhar(u, c) ? c : { ...c, dest: c.dest.filter((d) => d.mat === u.mat) }));
 
   return {
@@ -33,10 +33,19 @@ export function recortar(st: Estado, u: Usuario, hoje: string): Estado {
     colab,
     ferias: meu(st.ferias),
     atestados: meu(st.atestados),
-    afastamentos: meu(st.afastamentos),
+    // A descrição do afastamento pode indicar condição de saúde: só o RH recebe.
+    afastamentos: u.perfil === "RH" ? st.afastamentos : meu(st.afastamentos).map(({ situacao: _, ...a }) => a),
     est,
     reemb: tudo ? st.reemb : st.reemb.filter((r) => r.enc === u.mat),
-    acomp: tudo ? st.acomp : Object.fromEntries(Object.entries(st.acomp).filter(([k]) => mats.has(k.split("|")[0]!))),
+    // Só o RH recebe os contatos; os outros veem a situação e o motivo da finalização.
+    acomp:
+      u.perfil === "RH"
+        ? st.acomp
+        : Object.fromEntries(
+            Object.entries(st.acomp)
+              .filter(([k]) => tudo || mats.has(k.split("|")[0]!))
+              .map(([k, f]) => [k, { status: f.status, eventos: [], ...(f.status === "FINALIZADO" ? { motivoFinal: motivoFinalDe(f) } : {}) }]),
+          ),
     avisados: {},
     com,
     impRH: u.perfil === "RH" ? st.impRH.slice(-20) : [],

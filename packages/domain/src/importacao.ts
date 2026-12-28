@@ -1,10 +1,11 @@
 import type { Contexto } from "./acoes.ts";
-import { addDias, difDias, diasEntre, fmt, fmtL } from "./datas.ts";
-import { EDITAVEL, ROT_PERFIL, STATUS, codigo, colab, colabsLote, est, feriasDe, lote, nomeU, problemas, usuario } from "./regras.ts";
-import type { Estado, Itens, Perfil } from "./tipos.ts";
+import { addDias, difDias, diasEntre, fmt, fmtL, hojeSP } from "./datas.ts";
+import { criarAfastamento, desligar, registrarRetorno } from "./efeitos.ts";
+import { EDITAVEL, ROT_PERFIL, STATUS, TXT_FJ, aplicarAusenciasCadastradas, codigo, codigoFixo, colab, est, feriasDe, impedimentoPerfil, lancavel, lote, noQuadro, nomeU, problemas, usuario, validarAfastamento } from "./regras.ts";
+import type { Estado, Itens, Perfil, Usuario } from "./tipos.ts";
 
 /* ---------- planilhas de cadastro (bloqueio total) ---------- */
-export type TipoImport = "usuarios" | "lotes" | "colab" | "vinculos" | "ferias" | "atestados";
+export type TipoImport = "usuarios" | "lotes" | "colab" | "vinculos" | "ferias" | "afastamentos" | "atestados";
 export type Linha = { n: number; erro: string | null; acao: string; aviso?: string; [k: string]: unknown };
 
 export function pdata(v?: string) {
@@ -28,17 +29,20 @@ type Importador = {
   cols: string[];
   prev?: string[];
   dica: string;
-  validar: (st: Estado, p: string[], x: Linha) => string | void;
+  validar: (st: Estado, p: string[], x: Linha, quem: Quem) => string | void;
   mostrar: (st: Estado, x: Linha) => string[];
   aplicar: (c: Contexto, x: Linha, novosUsuarios: string[]) => void;
 };
+
+/** Quem está importando: há travas que dependem disso (não mudar o próprio perfil, por exemplo). */
+export type Quem = { u: Usuario; hoje: string };
 
 export const IMPORTADORES: Record<TipoImport, Importador> = {
   usuarios: {
     nome: "Usuários",
     cols: ["Matrícula", "Nome", "Perfil", "Ativo"],
-    dica: "Perfil: Orientador, Encarregado, Coordenador, Gerência ou RH. Ativo: S ou N (vazio mantém). Usuário novo recebe um código de ativação, mostrado uma única vez.",
-    validar(st, p, x) {
+    dica: "Perfil: Orientador, Encarregado, Coordenador, Gerência ou RH. Ativo: S ou N (vazio mantém). Usuário novo recebe um código de ativação, mostrado uma única vez. Não troca o perfil de quem responde por lote ou está em substituição.",
+    validar(st, p, x, quem) {
       x.mat = p[0];
       x.nome = p[1];
       x.perfil = PERFIS[s(p[2]).trim().toUpperCase().replace("Ó", "O").replace("Ê", "E")];
@@ -52,6 +56,9 @@ export const IMPORTADORES: Record<TipoImport, Importador> = {
         x.acao = "Incluir (gera código de ativação)";
         return;
       }
+      const trava = u.perfil !== x.perfil ? impedimentoPerfil(st, quem.u, u, quem.hoje) : "";
+      if (trava) return `Perfil não pode mudar de ${ROT_PERFIL[u.perfil]} para ${ROT_PERFIL[x.perfil as Perfil]}: ${trava}`;
+      if (x.ativo === false && u.mat === quem.u.mat) return "Você não pode bloquear o próprio acesso.";
       const m: string[] = [];
       if (u.nome !== x.nome) m.push("nome");
       if (u.perfil !== x.perfil) m.push("perfil");
@@ -128,8 +135,8 @@ export const IMPORTADORES: Record<TipoImport, Importador> = {
   },
   colab: {
     nome: "Colaboradores",
-    cols: ["Matrícula", "Nome", "Cargo", "Lote"],
-    dica: "Matrícula já cadastrada é atualizada; matrícula nova é incluída.",
+    cols: ["Matrícula", "Nome", "Cargo", "Lote", "Admissão", "Desligamento"],
+    dica: "Matrícula já cadastrada é atualizada; matrícula nova é incluída. Admissão e desligamento (último dia) são opcionais: célula vazia mantém o que está no cadastro.",
     validar(st, p, x) {
       x.mat = p[0];
       x.nome = p[1];
@@ -138,7 +145,12 @@ export const IMPORTADORES: Record<TipoImport, Importador> = {
       if (!/^\d{1,10}$/.test(s(x.mat))) return "Matrícula inválida: use só números.";
       if (s(x.nome).length < 3) return "Nome em branco.";
       if (!lote(st, s(x.lote))) return `Lote ${x.lote} não cadastrado. Importe antes em “Lotes e equipes”.`;
+      x.adm = pdata(p[4]);
+      x.desl = pdata(p[5]);
+      if ((s(p[4]).trim() && !x.adm) || (s(p[5]).trim() && !x.desl)) return "Data inválida (use dd/mm/aaaa).";
       const c = colab(st, s(x.mat));
+      const adm = s(x.adm) || c?.admissao;
+      if (x.desl && adm && s(x.desl) < adm) return "O desligamento não pode ser antes da admissão.";
       if (!c) {
         x.acao = "Incluir";
         return;
@@ -147,11 +159,13 @@ export const IMPORTADORES: Record<TipoImport, Importador> = {
       if (c.nome !== x.nome) m.push("nome");
       if (c.cargo !== x.cargo) m.push("cargo");
       if (c.lote !== x.lote) m.push("lote");
+      if (x.adm && c.admissao !== x.adm) m.push("admissão");
+      if (x.desl && c.desligado !== x.desl) m.push("desligamento");
       x.acao = m.length ? `Atualizar: ${m.join(", ")}` : "Sem mudança";
     },
-    mostrar: (_st, x) => [s(x.mat), s(x.nome), s(x.cargo), s(x.lote)],
+    mostrar: (_st, x) => [s(x.mat), s(x.nome), s(x.cargo), s(x.lote), x.adm ? fmtL(s(x.adm)) : "", x.desl ? fmtL(s(x.desl)) : ""],
     aplicar(c, x) {
-      const col = colab(c.st, s(x.mat));
+      let col = colab(c.st, s(x.mat));
       if (col) {
         const a = `${col.nome} / ${col.cargo} / lote ${col.lote}`;
         col.nome = s(x.nome);
@@ -159,8 +173,23 @@ export const IMPORTADORES: Record<TipoImport, Importador> = {
         col.lote = s(x.lote);
         c.aud("Importação: atualizou colaborador", `Colaborador ${x.mat}`, a, `${x.nome} / ${x.cargo} / lote ${x.lote}`, "Importação de planilha");
       } else {
-        c.st.colab.push({ mat: s(x.mat), nome: s(x.nome), cargo: s(x.cargo), lote: s(x.lote), ativo: true, folga: [] });
+        col = { mat: s(x.mat), nome: s(x.nome), cargo: s(x.cargo), lote: s(x.lote), ativo: true, folga: [] };
+        c.st.colab.push(col);
         c.aud("Importação: incluiu colaborador", `Colaborador ${x.mat}`, "", `${x.nome} · lote ${x.lote}`, "Importação de planilha");
+      }
+      if (x.adm && col.admissao !== x.adm) {
+        c.aud("Importação: admissão", `Colaborador ${x.mat}`, col.admissao ? fmtL(col.admissao) : "", fmtL(s(x.adm)), "Importação de planilha");
+        col.admissao = s(x.adm);
+        // Readmissão: a data de desligamento antiga deixa de valer.
+        if (col.desligado && col.desligado < col.admissao && !x.desl) {
+          c.aud("Importação: readmissão", `Colaborador ${x.mat}`, `desligado em ${fmtL(col.desligado)}`, "ativo", "Importação de planilha");
+          delete col.desligado;
+          col.ativo = true;
+        }
+      }
+      if (x.desl && col.desligado !== x.desl) {
+        c.aud("Importação: desligamento", `Colaborador ${x.mat}`, col.desligado ? fmtL(col.desligado) : "", fmtL(s(x.desl)), "Importação de planilha");
+        desligar(c, col, s(x.desl));
       }
     },
   },
@@ -212,6 +241,39 @@ export const IMPORTADORES: Record<TipoImport, Importador> = {
       c.aud("Importação: férias", `Colaborador ${x.mat}`, "", `${fmtL(s(x.ini))} a ${fmtL(s(x.fim))}`, "Importação de planilha");
     },
   },
+  afastamentos: {
+    nome: "Afastamentos",
+    cols: ["Matrícula", "Início", "Retorno", "Situação"],
+    prev: ["Matrícula", "Nome", "Início", "Retorno", "Situação"],
+    dica: "Retorno = primeiro dia de volta; deixe vazio se continua afastado. Para encerrar um afastamento aberto, basta matrícula e retorno. Situação: SC, LIC ou a descrição da folha (vira AF). Não informe diagnóstico.",
+    validar(st, p, x) {
+      x.mat = s(p[0]).trim();
+      x.ini = pdata(p[1]);
+      x.fim = pdata(p[2]);
+      x.sit = s(p[3]).trim();
+      const c = colab(st, s(x.mat));
+      if (!c) return "Matrícula não cadastrada.";
+      x.nome = c.nome;
+      if ((s(p[1]).trim() && !x.ini) || (s(p[2]).trim() && !x.fim)) return "Data inválida (use dd/mm/aaaa).";
+      const aberto = st.afastamentos.find((a) => a.ativo && a.mat === x.mat && !a.retorno);
+      if (aberto) {
+        if (x.ini && x.ini !== aberto.ini) x.aviso = `Já afastado desde ${fmtL(aberto.ini)}: o início da planilha não altera o período.`;
+        x.ini = aberto.ini;
+        x.aberto = aberto.id;
+        x.acao = x.fim ? "Registrar retorno" : "Sem mudança";
+        return validarAfastamento(st, hojeSP(), { mat: s(x.mat), inicio: aberto.ini, retorno: s(x.fim), id: aberto.id }) ?? undefined;
+      }
+      const igual = st.afastamentos.some((a) => a.ativo && a.mat === x.mat && a.ini === x.ini && a.retorno === x.fim);
+      x.acao = igual ? "Sem mudança" : "Incluir";
+      if (!igual) return validarAfastamento(st, hojeSP(), { mat: s(x.mat), inicio: s(x.ini), retorno: s(x.fim) }) ?? undefined;
+    },
+    mostrar: (_st, x) => [s(x.mat), s(x.nome), x.ini ? fmtL(s(x.ini)) : "", x.fim ? fmtL(s(x.fim)) : "", s(x.sit)],
+    aplicar(c, x) {
+      const cod = s(x.sit).toUpperCase();
+      const r = x.aberto ? registrarRetorno(c, s(x.aberto), s(x.fim)) : criarAfastamento(c, { mat: s(x.mat), inicio: s(x.ini), retorno: s(x.fim), cod: cod === "SC" || cod === "LIC" ? cod : "AF", situacao: s(x.sit) });
+      if ("erro" in r) throw new Error(r.erro);
+    },
+  },
   atestados: {
     nome: "Atestados",
     cols: ["Matrícula", "Início", "Fim ou dias"],
@@ -241,9 +303,9 @@ export const IMPORTADORES: Record<TipoImport, Importador> = {
     },
   },
 };
-export const ORDEM_IMPORT: TipoImport[] = ["usuarios", "lotes", "colab", "vinculos", "ferias", "atestados"];
+export const ORDEM_IMPORT: TipoImport[] = ["usuarios", "lotes", "colab", "vinculos", "ferias", "afastamentos", "atestados"];
 
-export function analisarPlanilha(st: Estado, tipo: TipoImport, texto: string) {
+export function analisarPlanilha(st: Estado, tipo: TipoImport, texto: string, quem: Quem) {
   const T = IMPORTADORES[tipo];
   const linhas: Linha[] = [];
   const vistos = new Map<string, number>();
@@ -259,7 +321,7 @@ export function analisarPlanilha(st: Estado, tipo: TipoImport, texto: string) {
     }
     if (cid >= 0) p.splice(cid, 1);
     const x: Linha = { n: i + 1, erro: null, acao: "" };
-    x.erro = T.validar(st, p, x) || null;
+    x.erro = T.validar(st, p, x, quem) || null;
     const chave = s(x.mat);
     const periodo = tipo === "ferias" || tipo === "atestados";
     if (!x.erro && vistos.has(chave) && !periodo) x.erro = `Repetido na planilha (linha ${vistos.get(chave)}).`;
@@ -354,7 +416,7 @@ export function validarRelatorio(st: Estado, R: Relatorio, hoje: string) {
       erro(l.ref, l.mat, l.nome, "Nome", `Nome “${l.nome}” não confere com o cadastro (${c.nome}).`);
       continue;
     }
-    if (temCod && !c.ativo) {
+    if (temCod && !c.ativo && !c.desligado) {
       erro(l.ref, l.mat, c.nome, "Situação", "Colaborador inativo: não recebe lançamentos.");
       continue;
     }
@@ -369,7 +431,12 @@ export function validarRelatorio(st: Estado, R: Relatorio, hoje: string) {
       const f = feriasDe(st, l.mat, d);
       if (f && cod !== "FE") return erro(ref, l.mat, c.nome, campo, `Em férias de ${fmt(f.ini)} a ${fmt(f.fim)}: o dia só aceita FE.`);
       if (!f && cod === "FE") return erro(ref, l.mat, c.nome, campo, "FE só para quem tem férias cadastradas pelo RH.");
+      if (c.admissao && d < c.admissao) return erro(ref, l.mat, c.nome, campo, `Antes da admissão (${fmtL(c.admissao)}): o preenchimento começa nessa data.`);
+      if (!noQuadro(c, d)) return erro(ref, l.mat, c.nome, campo, `Depois do desligamento (${fmtL(c.desligado!)}): não recebe lançamentos.`);
       const e = est(st, l.lote, d);
+      const fixo = codigoFixo(st, c, d, e?.itens[l.mat]);
+      if (fixo && cod !== fixo.cod) return erro(ref, l.mat, c.nome, campo, `${fixo.texto} (informado pelo RH): o dia só aceita ${fixo.cod}. Deixe em branco que o sistema preenche.`);
+      if (!fixo && !lancavel(cd)) return erro(ref, l.mat, c.nome, campo, cod === "NA" ? "NA não é mais usado. Informe a situação do dia." : `${cod} só vale quando informado pelo RH no cadastro.`);
       if (e && !EDITAVEL.includes(e.status)) return erro(ref, l.mat, c.nome, campo, `Dia ${fmtL(d)} já ${e.status === "FINALIZADA" ? "finalizado" : "enviado para aprovação"} (${STATUS[e.status]!.t}).`);
       const it = e?.itens[l.mat];
       if (it?.c) {
@@ -427,11 +494,12 @@ export function validarRelatorio(st: Estado, R: Relatorio, hoje: string) {
     return false;
   };
   for (const l of lancs) {
+    if (codigoFixo(st, colab(st, l.mat)!, l.data, { c: l.c })) continue;
     const cd = codigo(st, l.c)!;
     const falta: string[] = [];
     if (cd.horario && !l.h) falta.push("o horário de chegada");
     if (cd.motivo && !l.j.trim() && !(cd.seq && suHerdado(l))) falta.push(l.c === "LT" ? "a justificativa" : "o motivo");
-    if (falta.length) erro(l.ref, l.mat, l.nome, "Observações", `Informe ${falta.join(" e ")} (${l.c}) no quadro de observações.`);
+    if (falta.length) erro(l.ref, l.mat, l.nome, "Observações", `Informe ${falta.join(" e ")} (${l.c}) no quadro de observações.${l.c === "FJ" ? ` ${TXT_FJ}` : ""}`);
   }
   const porDia = new Map<string, { lote: string; data: string; n: number; destino: string }>();
   for (const l of lancs) {
@@ -444,7 +512,7 @@ export function validarRelatorio(st: Estado, R: Relatorio, hoje: string) {
     const L = lote(st, x.lote)!;
     const itens: Itens = structuredClone(est(st, x.lote, x.data)?.itens ?? {});
     for (const l of lancs) if (l.lote === x.lote && l.data === x.data) itens[l.mat] = { c: l.c, h: l.h, j: l.j };
-    for (const c of colabsLote(st, L.id)) if (feriasDe(st, c.mat, x.data)) itens[c.mat] = { c: "FE" };
+    aplicarAusenciasCadastradas(st, L.id, x.data, itens);
     const pend = Object.keys(problemas(st, L, x.data, itens)).length;
     x.destino = pend ? `Fica em rascunho (${pend} pendente(s)) para completar` : "Segue para o Encarregado";
   }
