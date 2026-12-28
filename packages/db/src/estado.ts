@@ -20,7 +20,7 @@ const LISTAS = {
   com: "id",
   impRH: "id",
 } as const;
-const MAPAS = ["est", "acomp", "avisados"] as const;
+const MAPAS = ["est", "acomp", "avisados", "cartoes"] as const;
 
 /** Carrega cadastros e movimentos. Dias com mais de 400 dias ficam fora (os alertas olham 12 meses). */
 export async function carregarEstado(db: Executor): Promise<Estado> {
@@ -29,7 +29,7 @@ export async function carregarEstado(db: Executor): Promise<Estado> {
   const linhas = await db
     .select({ colecao: registros.colecao, id: registros.id, dados: registros.dados })
     .from(registros)
-    .where(sql`${registros.colecao} <> 'est' or ${registros.dados}->>'data' >= ${corte}`);
+    .where(sql`case ${registros.colecao} when 'est' then ${registros.dados}->>'data' >= ${corte} when 'cartoes' then ${registros.dados}->>'comp' >= ${corte.slice(0, 7)} else true end`);
   const alvo = st as unknown as Record<string, unknown[] & Record<string, unknown>>;
   for (const l of linhas) {
     if (l.colecao === "config") st.config = { ...st.config, ...(l.dados as object) };

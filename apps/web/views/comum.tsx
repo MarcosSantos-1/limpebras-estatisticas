@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  type Alerta, type Estado, type Estatistica, type Lote, type OrdemPessoas, type Usuario, DSEM, ROT_ALERTA, STATUS, TEXTO_CONSEC_RH, competencias, diaSemana, diasComp, fmt, fmtEm, fmtL, lotesFiscal, nomeU, statusDia, vermelho, lote as acharLote,
+  type Alerta, type Estado, type Estatistica, type Lote, type OrdemPessoas, type Usuario, DSEM, ROT_ALERTA, STATUS, TEXTO_CONSEC_RH, competencias, diaSemana, diasComp, fmt, fmtEm, fmtL, lotesFiscal, nomeU, respEm, statusDia, vermelho, lote as acharLote,
 } from "@limpebras/domain";
 import { useSyncExternalStore } from "react";
 import { Aviso, Cartao, Escolha, Etiqueta } from "@/components/ui";
@@ -35,6 +35,26 @@ export function SeletorLote({ t, lotes, atual }: { t: Tela; lotes: Lote[]; atual
   return <Escolha rotulo="Lote" opcoes={opcoesLote(lotes)} valor={atual} onChange={(v) => mudar(t.rota, { lote: v })} />;
 }
 export const loteDaRota = (rota: Rota, lotes: Lote[]) => lotes.find((l) => l.id === rota.p.lote) ?? lotes[0];
+
+/** Filtro por orientador e encarregado: vale quem respondia pelo lote no dia. */
+export const respondeNoDia = (L: Lote, d: string, p: Record<string, string>) => {
+  if (!p.fiscal && !p.enc) return true;
+  const r = respEm(L, d)!;
+  return (!p.fiscal || r.fiscal === p.fiscal) && (!p.enc || r.enc === p.enc);
+};
+export const respondeu = (L: Lote, dias: string[], p: Record<string, string>) => (!p.fiscal && !p.enc) || dias.some((d) => respondeNoDia(L, d, p));
+export function FiltroResponsaveis({ t: { st, rota } }: { t: Tela }) {
+  const de = (k: "fiscal" | "enc") => {
+    const m = new Set(st.lotes.flatMap((l) => (l.dir ? [] : [l[k], ...(l.resp ?? []).map((r) => r[k])])));
+    return opcoesUsuarios(st.usuarios.filter((x) => m.has(x.mat)));
+  };
+  return (
+    <>
+      <Escolha rotulo="Orientador" vazio="Todos os orientadores" valor={rota.p.fiscal ?? ""} opcoes={de("fiscal")} onChange={(v) => mudar(rota, { fiscal: v })} />
+      <Escolha rotulo="Encarregado" vazio="Todos os encarregados" valor={rota.p.enc ?? ""} opcoes={de("enc")} onChange={(v) => mudar(rota, { enc: v })} />
+    </>
+  );
+}
 
 export const SemLote = () => (
   <Cartao titulo="Você ainda não tem lote atribuído">

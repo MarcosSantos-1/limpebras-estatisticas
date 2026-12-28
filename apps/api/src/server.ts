@@ -8,7 +8,7 @@ import {
   gravarDocumentos, gravarRastros, notificacoes, novoCodigo, sessoes, sha256, type Executor,
 } from "@limpebras/db";
 import {
-  type Acao, type Estado, type Notificacao, type Perfil, type Usuario, APP_NOME, COM_EXT, COM_MIME, ROT_PERFIL, agoraSP, comExt, comPodeVer, comValidarArquivo, contexto, ehAdmin, ehIntocavel, executar, feriadosSP, hojeSP,
+  type Acao, type Estado, type Notificacao, type Perfil, type Usuario, APP_NOME, COM_EXT, addDias, avisosExperiencia, dataValida, COM_MIME, ROT_PERFIL, agoraSP, comExt, comPodeVer, comValidarArquivo, contexto, ehAdmin, ehIntocavel, executar, feriadosSP, hojeSP,
 } from "@limpebras/domain";
 import { config } from "dotenv";
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
@@ -148,6 +148,7 @@ app.get("/estado", async (req, res) => {
   if (feriadosEm !== hojeSP()) {
     feriadosEm = hojeSP();
     void sincronizarFeriados().catch((e) => app.log.error(e));
+    void avisarExperiencia().catch((e) => app.log.error(e));
   }
   const st = await carregarEstado(db);
   const u = await quem(req, st);
@@ -167,6 +168,19 @@ app.get("/estado", async (req, res) => {
   }
   res.header("cache-control", "no-store");
   return { eu: u.mat, estado: visao, acessos };
+});
+
+/** Lançamentos completos de um período antigo (o aparelho só guarda os últimos 100 dias). Só RH. */
+app.get<{ Querystring: { ini?: string; fim?: string } }>("/lancamentos", async (req, res) => {
+  const { ini = "", fim = "" } = req.query;
+  if (!dataValida(ini) || !dataValida(fim) || fim < ini) return recusar(res, 400, "Período inválido.");
+  if (ini < addDias(hojeSP(), -400)) return recusar(res, 400, "O período começa há mais de 400 dias. Escolha uma data mais recente.");
+  const st = await carregarEstado(db);
+  const u = await quem(req, st);
+  if (!u) return recusar(res, 401, "Sessão encerrada.");
+  if (u.perfil !== "RH") return recusar(res, 403, "Somente o RH consulta este relatório.");
+  res.header("cache-control", "no-store");
+  return { est: Object.fromEntries(Object.entries(st.est).filter(([, e]) => e.data >= ini && e.data <= fim).map(([k, e]) => [k, { ...e, hist: [] }])) };
 });
 
 /* ---------- escrita ---------- */
@@ -321,6 +335,21 @@ app.post("/usuarios", async (req, res) => {
   });
   return res.code(saida.status).send(saida.corpo);
 });
+
+/** Avisa o RH, uma vez por data e marco, dos contratos de experiência que vencem em até 7 dias. Só quantidades, sem nomes. */
+async function avisarExperiencia() {
+  const novas = await escrever(async (tx) => {
+    const st = await carregarEstado(tx);
+    const avisos = avisosExperiencia(st, hojeSP());
+    if (!avisos.length) return [];
+    const feitos = new Set((await tx.select({ key: notificacoes.key }).from(notificacoes).where(inArray(notificacoes.key, avisos.map((a) => a.key)))).map((x) => x.key));
+    const para = st.usuarios.filter((u) => u.perfil === "RH" && u.ativo);
+    const notif = avisos.filter((a) => !feitos.has(a.key)).flatMap((a) => para.map((u) => ({ id: randomUUID(), para: u.mat, em: agoraSP(), txt: a.txt, key: a.key, lida: false })));
+    await gravarRastros(tx, { audit: [], notif });
+    return notif;
+  });
+  if (novas.length) await enviarPush(novas);
+}
 
 /* ---------- feriados (API pública + regras de São Paulo) ---------- */
 async function buscarFeriados(ano: number) {

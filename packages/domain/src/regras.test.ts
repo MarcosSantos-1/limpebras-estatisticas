@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { competencias, hojeSP } from "./datas.ts";
-import { alertasColab, casosConsecutivos, comNaoLidos, comPodeVer, estadoVazio, executar, impedimentoPerfil, motivoFinalDe, problemas, type Acao, type Estado, type Perfil, type Usuario } from "./index.ts";
+import { addDias, competencias, hojeSP } from "./datas.ts";
+import { analisarExclusao, avisosExperiencia, cartoesDe, colabsDia, efetivarLotes, erroPeriodo, fopag, lerMatriculas, movimentos, navItens, periodosDe, prazoCartao, respEm, resumoCartoes, sitCartao, statusDia, vencimentos, type OpCartao, alertasColab, casosConsecutivos, comNaoLidos, comPodeVer, estadoVazio, executar, impedimentoPerfil, motivoFinalDe, problemas, type Acao, type Estado, type Perfil, type Usuario } from "./index.ts";
 
 const HOJE = "2026-12-14";
 let n = 0;
@@ -295,4 +295,148 @@ test("abandono: finalizado guarda o motivo e não recebe novos registros", () =>
   delete st.acomp[key]!.motivoFinal;
   assert.equal(motivoFinalDe(st.acomp[key]!), "Outro motivo", "ficha antiga");
   assert.ok(fazer("4", contato).erro);
+});
+
+/* ---------- etapas 3 e 4 (regras do RH de dezembro) ---------- */
+test("experiência: admissão é o 1º dia; desligado não entra; aviso só com quantidade", () => {
+  const { st } = cenario();
+  st.colab[0]!.admissao = addDias(HOJE, -44); // 45º dia hoje
+  st.colab[1]!.admissao = addDias(HOJE, -82); // 90º dia em 7 dias
+  assert.deepEqual(vencimentos(st, HOJE, 7).map((v) => [v.c.mat, v.dia, v.faltam]), [["80101", 45, 0], ["80102", 90, 7]]);
+  assert.equal(vencimentos(st, HOJE, 6).length, 1);
+  assert.ok(avisosExperiencia(st, HOJE).every((a) => !a.txt.includes("Pessoa")));
+  st.colab[0]!.desligado = HOJE;
+  assert.equal(vencimentos(st, HOJE, 7).length, 1);
+});
+
+test("FOPAG: conta por matrícula, semana de FI uma vez, feriado e sem lote", () => {
+  const { st } = cenario();
+  st.feriados = [{ data: "2026-12-10", nome: "Teste" }] as Estado["feriados"];
+  st.colab[1]!.escala = "12x36";
+  st.colab.push({ mat: "80103", nome: "Pessoa 80103", cargo: "Varredor", lote: "", ativo: true });
+  const por = (data: string, a: string, b: string, status = "FINALIZADA") => (st.est[`101|${data}`] = { lote: "101", data, status, itens: { "80101": { c: a }, "80102": { c: b } }, hist: [] } as unknown as Estado["est"][string]);
+  por("2026-12-07", "FI", "P"); // segunda, antes do início
+  por("2026-12-09", "FI", "P");
+  por("2026-12-10", "P", "P");
+  por("2026-12-14", "FI", "LT", "ENVIADA");
+  const r = fopag(st, "2026-12-08", HOJE, HOJE);
+  const [a, b, c] = r.linhas;
+  assert.equal(a!.n.FI, 2);
+  assert.equal(a!.n.dsr, 1); // a semana do dia 7 já tinha FI antes do período
+  assert.equal(a!.n.feriado, 1);
+  assert.equal(b!.n.feriado12, 1);
+  assert.equal(b!.n.presenca, 3);
+  assert.equal(a!.n.aberto, 1);
+  assert.equal(a!.n.sem, 4); // 8, 11, 12 e 13
+  assert.equal(c!.lote, "");
+  assert.equal(r.avisos.length, 3);
+  assert.ok(erroPeriodo("2026-01-01", "2027-01-02"));
+});
+
+function comLote102() {
+  const x = cenario();
+  x.st.usuarios.push({ mat: "5", nome: "Orientador B", perfil: "FISCAL", ativo: true });
+  x.st.lotes.push({ id: "102", nome: "Outro", fiscal: "5", enc: "2", coord: "3" });
+  return x;
+}
+const editar = (lote: string, inicioLote?: string): Acao => ({ tipo: "colab.editar", mat: "80101", cargo: "Varredor", lote, ativo: true, motivo: "remanejado", inicioLote });
+
+test("mudança de lote por data: dia antigo fica no lote antigo e enviado bloqueia", () => {
+  const { st, fazer } = comLote102();
+  const ontem = addDias(HOJE, -1);
+  assert.equal(fazer("1", { tipo: "estatistica.enviar", ...dia, data: ontem }).erro, undefined);
+  assert.match(fazer("4", editar("102", ontem)).erro!, /já foi enviada/);
+  assert.equal(st.colab[0]!.lote, "101");
+  assert.equal(fazer("4", editar("102", HOJE)).erro, undefined);
+  assert.equal(st.colab[0]!.lote, "102");
+  assert.deepEqual(colabsDia(st, "101", ontem).map((c) => c.mat), ["80101", "80102"]);
+  assert.deepEqual(colabsDia(st, "101", HOJE).map((c) => c.mat), ["80102"]);
+  assert.deepEqual(colabsDia(st, "102", HOJE).map((c) => c.mat), ["80101"]);
+  const p = periodosDe(st, st.colab[0]!);
+  assert.deepEqual(p.map((x) => [x.lote, x.fiscal, x.fim]), [["101", "1", ontem], ["102", "5", ""]]);
+  assert.equal(movimentos(st)[0]!.motivo, "remanejado");
+});
+
+test("mudança futura só vale no dia", () => {
+  const { st, fazer } = comLote102();
+  assert.equal(fazer("4", editar("102", addDias(HOJE, 3))).erro, undefined);
+  assert.equal(st.colab[0]!.lote, "101");
+  efetivarLotes(st, addDias(HOJE, 2));
+  assert.equal(st.colab[0]!.lote, "101");
+  efetivarLotes(st, addDias(HOJE, 3));
+  assert.equal(st.colab[0]!.lote, "102");
+  assert.ok(fazer("1", editar("102")).erro); // só o RH
+});
+
+test("troca de responsáveis guarda quem respondia antes e não aceita futuro", () => {
+  const { st, fazer } = comLote102();
+  const troca = (inicio?: string): Acao => ({ tipo: "lote.responsaveis", id: "101", fiscal: "5", enc: "2", motivo: "férias", inicio });
+  assert.ok(fazer("4", troca(addDias(HOJE, 1))).erro);
+  assert.equal(fazer("4", troca()).erro, undefined);
+  assert.equal(respEm(st.lotes[0], addDias(HOJE, -1))!.fiscal, "1");
+  assert.equal(respEm(st.lotes[0], HOJE)!.fiscal, "5");
+});
+
+test("direcionado ao Coordenador: ele preenche, vai direto ao RH e a devolução volta a ele", () => {
+  const { st, fazer } = cenario();
+  st.colab[0]!.lote = "";
+  const dir = (mats: string[]): Acao => ({ tipo: "colab.direcionar", mats, coord: "3", inicio: HOJE, motivo: "sem equipe" });
+  assert.ok(fazer("4", dir(["80102"])).erro); // tem orientador
+  assert.ok(fazer("3", dir(["80101"])).erro); // só o RH
+  assert.equal(fazer("4", dir(["80101"])).erro, undefined);
+  const coord = st.usuarios[2]!;
+  assert.ok(navItens(st, coord, HOJE).some((i) => i.id === "f-preencher"));
+  assert.equal(statusDia(st, "DIR-3", addDias(HOJE, -1), HOJE), "FUTURO"); // antes do início não cobra
+  const it = { lote: "DIR-3", data: HOJE, itens: { "80101": { c: "P" } } };
+  assert.ok(fazer("1", { tipo: "estatistica.enviar", ...it }).erro);
+  assert.equal(fazer("3", { tipo: "estatistica.enviar", ...it }).erro, undefined);
+  const k = `DIR-3|${HOJE}`;
+  assert.equal(st.est[k]!.status, "AGUARDANDO_RH");
+  assert.equal(fazer("4", { tipo: "estatistica.devolver", key: k, motivo: "corrigir" }).erro, undefined);
+  assert.equal(st.est[k]!.status, "DEVOLVIDA_FISCAL");
+  assert.equal(fazer("3", { tipo: "estatistica.enviar", ...it }).erro, undefined);
+  assert.equal(fazer("4", { tipo: "estatistica.finalizar", keys: [k] }).erro, undefined);
+  assert.equal(fazer("4", { tipo: "colab.retirar", mats: ["80101"], motivo: "voltou" }).erro, undefined);
+  assert.equal(st.est[k]!.itens["80101"]!.c, "P"); // o lançamento fica
+});
+
+test("exclusão: um erro bloqueia tudo e quem tem lançamento não sai", () => {
+  const { st, fazer } = cenario();
+  st.ferias = [{ id: "f", mat: "80102", ini: HOJE, fim: HOJE, ativo: true }] as Estado["ferias"];
+  st.est["101|2026-12-01"] = { lote: "101", data: "2026-12-01", status: "RASCUNHO", itens: { "80101": { c: "P" } }, hist: [] } as unknown as Estado["est"][string];
+  const ex = (mats: string[]): Acao => ({ tipo: "colab.excluir", mats, motivo: "duplicado" });
+  assert.match(fazer("4", ex(["80101", "80102"])).erro!, /Nada foi excluído/);
+  assert.equal(st.colab.length, 2);
+  assert.ok(fazer("3", ex(["80102"])).erro);
+  assert.equal(fazer("4", ex(["80102"])).erro, undefined);
+  assert.equal(st.colab.length, 1);
+  assert.equal(st.ferias.length, 0);
+  assert.ok(analisarExclusao(st, lerMatriculas("Matrícula;Nome\n80101;Outro Nome"))[0]!.erro.includes("nome"));
+});
+
+test("cartão de ponto: prazo, atraso, relação, entregas e regularização", () => {
+  const { st, fazer } = cenario();
+  st.feriados = [{ data: "2026-12-01", nome: "Teste" }] as Estado["feriados"];
+  assert.equal(prazoCartao(st, "2026-11"), "2026-12-02");
+  assert.equal(prazoCartao(st, "2026-07"), "2026-08-03"); // dia 1º é sábado
+  const imp = (modo: "RELACAO" | "ENTREGAS", texto: string, retirar = false): Acao => ({ tipo: "cartao.importar", modo, comp: "2026-11", texto, retirar });
+  assert.ok(fazer("2", imp("RELACAO", "80101")).erro);
+  assert.ok(fazer("4", imp("RELACAO", "80101\n99999")).erro);
+  assert.equal(Object.keys(st.cartoes).length, 0);
+  assert.equal(fazer("4", imp("RELACAO", "Matrícula\n80101\n80102")).erro, undefined);
+  const k = st.cartoes["2026-11|80101"]!;
+  assert.equal(sitCartao(k, "2026-12-04"), "PENDENTE");
+  assert.equal(sitCartao(k, "2026-12-05"), "ATRASO");
+  const reg = (op: OpCartao, motivo?: string, detalhe?: string): Acao => ({ tipo: "cartao.registrar", id: k.id, op, motivo, detalhe });
+  assert.ok(fazer("4", reg("REFAZER", "Documento com rasuras")).erro); // ainda não entregue
+  assert.equal(fazer("4", imp("ENTREGAS", "80101")).erro, undefined);
+  assert.ok(fazer("4", reg("REFAZER", "Outro motivo")).erro);
+  assert.equal(fazer("4", reg("REFAZER", "Documento com rasuras")).erro, undefined);
+  assert.equal(fazer("4", imp("ENTREGAS", "80101")).erro, undefined);
+  assert.equal(k.sit, "REFAZER"); // a planilha não mexe em correção aberta
+  assert.equal(fazer("4", reg("REGULARIZAR")).erro, undefined);
+  assert.equal(fazer("4", imp("RELACAO", "80101", true)).erro, undefined);
+  assert.equal(st.cartoes["2026-11|80102"]!.fora, true);
+  assert.equal(resumoCartoes(cartoesDe(st, "2026-11"), HOJE).pct, 100);
+  assert.equal(k.hist.length, 4);
 });

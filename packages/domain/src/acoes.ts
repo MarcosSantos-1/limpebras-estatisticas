@@ -3,9 +3,11 @@ import { atualizarDesligado, cancelarAfastamento, criarAfastamento, desligar, mu
 import { comApagar, comCod, comLembrar, comLer, comValidarEnvio, type EnvioComunicado } from "./comunicados.ts";
 import { IMPORTADORES, analisarPlanilha, validarRelatorio, type Relatorio, type TipoImport } from "./importacao.ts";
 import {
-  TEXTO_CONSEC_RH, TXT_FJ, alertasDia, aplicarAusenciasCadastradas, atestadoDe, bloqueioEnvio, casosConsecutivos, chaveDia, codigo, codigoFixo, colab, colabsDia,
+  TEXTO_CONSEC_RH, TXT_FJ, alertasDia, aplicarAusenciasCadastradas, atestadoDe, EDITAVEL, bloqueioEnvio, casosConsecutivos, chaveDia, codigo, codigoFixo, colab, colabsDia,
   coordResp, dataValida, encarregadosDe, est, feriado, feriasDe, fiscaisDe, lancavel, limparIndice, lote, lotesCoordResp, lotesEnc, nomeU, podeEncDecidir, podeFiscalEditar, problemas, rhs, usuario,
 } from "./regras.ts";
+import { importarCartoes, incluirCartao, registrarCartao, type ModoCartao, type OpCartao } from "./cartao.ts";
+import { direcionar, efetivarLotes, excluirColaboradores, impedimentoData, impedimentoLote, mudarLote, retirarDirecao, trocarResponsaveis } from "./vinculos.ts";
 import type { Anexo, Estado, Feriado, Estatistica, Itens, Reembolso, StatusReemb, Usuario } from "./tipos.ts";
 
 export type Acao =
@@ -28,11 +30,17 @@ export type Acao =
   | { tipo: "acomp.contato"; key: string; meio: string; conseguiu: string; motivo: string }
   | { tipo: "acomp.finalizar"; key: string; encerramento: string; motivo: string }
   | { tipo: "notif.ler"; id?: string }
-  | { tipo: "colab.editar"; mat: string; cargo: string; lote: string; ativo: boolean; motivo: string; admissao?: string; /** Vazio desfaz o desligamento; ausente não mexe. */ desligado?: string }
+  | { tipo: "colab.editar"; mat: string; cargo: string; lote: string; ativo: boolean; motivo: string; admissao?: string; /** Vazio desfaz o desligamento; ausente não mexe. */ desligado?: string; /** A partir de quando vale o novo lote (vazio = hoje). */ inicioLote?: string }
   | ({ tipo: "afast.criar" } & NovoAfastamento)
   | { tipo: "afast.retorno"; id: string; retorno: string }
   | { tipo: "afast.cancelar"; id: string; motivo: string }
-  | { tipo: "lote.responsaveis"; id: string; fiscal: string; enc: string; motivo: string }
+  | { tipo: "lote.responsaveis"; id: string; fiscal: string; enc: string; motivo: string; inicio?: string }
+  | { tipo: "colab.direcionar"; mats: string[]; coord: string; inicio: string; motivo: string }
+  | { tipo: "colab.retirar"; mats: string[]; motivo: string }
+  | { tipo: "colab.excluir"; mats: string[]; motivo: string }
+  | { tipo: "cartao.importar"; modo: ModoCartao; comp: string; texto: string; retirar?: boolean }
+  | { tipo: "cartao.incluir"; comp: string; mat: string }
+  | { tipo: "cartao.registrar"; id: string; op: OpCartao; motivo?: string; detalhe?: string }
   | { tipo: "lote.coord"; ids: string[]; coord: string; motivo: string }
   | { tipo: "ferias.criar"; mat: string; ini: string; fim: string }
   | { tipo: "ferias.cancelar"; id: string; motivo: string }
@@ -215,7 +223,8 @@ function devolver(c: Contexto, a: Extract<Acao, { tipo: "estatistica.devolver" }
   const quando = `Lote ${e.lote} de ${fmt(e.data)}`;
   if (c.u.perfil === "RH") {
     if (e.status !== "AGUARDANDO_RH") return erro("Fora da etapa do RH.");
-    if ((a.destino ?? c.st.config.devolucaoRH) === "FISCAL") {
+    // Quem preencheu é o próprio encarregado ou Coordenador do lote: a correção volta a quem pode editar.
+    if (L.dir || (a.destino ?? c.st.config.devolucaoRH) === "FISCAL") {
       mudarStatus(c, e, "DEVOLVIDA_FISCAL", "RH devolveu ao orientador", { motivo });
       c.notificar([...fiscaisDe(c.st, L, c.hoje), ...encarregadosDe(c.st, L, c.hoje)], `O RH devolveu a estatística do ${quando} ao orientador: ${motivo}`, a.key);
     } else {
@@ -403,13 +412,18 @@ function cadastro(c: Contexto, a: AcaoRH): Resultado {
       if (!x) return erro("Colaborador não encontrado.");
       if (vazio(a.motivo)) return erro(SEM_MOTIVO);
       if (a.lote && !lote(st, a.lote)) return erro("Lote não cadastrado.");
+      const desde = a.inicioLote || c.hoje;
+      const mudaLote = a.lote !== x.lote;
+      if (mudaLote && lote(st, a.lote)?.dir) return erro("Use a tela “Direcionar ao Coordenador”.");
+      const trava = mudaLote ? impedimentoLote(st, x, a.lote, desde, c.hoje) : "";
+      if (trava) return erro(trava);
       if (a.admissao && !dataValida(a.admissao)) return erro("Data de admissão inválida.");
       if (a.desligado && !dataValida(a.desligado)) return erro("Data de desligamento inválida.");
       const adm = a.admissao || x.admissao;
       if (a.desligado && adm && a.desligado < adm) return erro("O desligamento não pode ser antes da admissão.");
       const antes: string[] = [];
       const depois: string[] = [];
-      for (const k of ["cargo", "lote", "ativo"] as const)
+      for (const k of ["cargo", "ativo"] as const)
         if (String(x[k]) !== String(a[k])) {
           antes.push(`${k}: ${x[k]}`);
           depois.push(`${k}: ${a[k]}`);
@@ -427,8 +441,9 @@ function cadastro(c: Contexto, a: AcaoRH): Resultado {
         depois.push(`desligamento: ${data(a.desligado)}`);
         if (!a.desligado) delete x.desligado;
       }
-      if (!depois.length) return erro("Nenhum campo foi alterado.");
-      c.aud("Alterou colaborador", `Colaborador ${a.mat}`, antes.join("; "), depois.join("; "), a.motivo);
+      if (!depois.length && !mudaLote) return erro("Nenhum campo foi alterado.");
+      if (depois.length) c.aud("Alterou colaborador", `Colaborador ${a.mat}`, antes.join("; "), depois.join("; "), a.motivo);
+      if (mudaLote) mudarLote(c, x, a.lote, desde, a.motivo);
       const faltam = mudaDesl && a.desligado ? desligar(c, x, a.desligado) : x.desligado ? atualizarDesligado(c, x) : [];
       return ok(x.desligado ? (faltam.length ? `Desligamento registrado. Sai do lote depois do envio de ${faltam.length} dia(s).` : "Desligamento registrado. Saiu do lote.") : "Cadastro atualizado.");
     }
@@ -436,13 +451,17 @@ function cadastro(c: Contexto, a: AcaoRH): Resultado {
       const L = lote(st, a.id);
       if (!L) return erro("Lote não encontrado.");
       if (vazio(a.motivo)) return erro(SEM_MOTIVO);
+      if (L.dir) return erro("Grupo direcionado ao Coordenador: use a tela “Direcionar ao Coordenador”.");
+      const quando = a.inicio || c.hoje;
+      const eData = impedimentoData(L, quando, c.hoje);
+      if (eData) return erro(eData);
+      if (quando < c.hoje && Object.values(st.est).some((e) => e.lote === L.id && e.data >= quando && !EDITAVEL.includes(e.status))) return erro("Já há estatística enviada a partir desta data. Use a data de hoje.");
       if (usuario(st, a.fiscal)?.perfil !== "FISCAL") return erro("Escolha um orientador válido.");
       if (a.enc && usuario(st, a.enc)?.perfil !== "ENCARREGADO") return erro("Escolha um encarregado válido.");
       if (a.fiscal === L.fiscal && a.enc === L.enc) return erro("Nenhuma mudança.");
       const desc = (f: string, e: string) => `orientador ${nomeU(st, f)}; encarregado ${e ? nomeU(st, e) : "—"}`;
-      c.aud("Alterou responsáveis do lote", `Lote ${L.id}`, desc(L.fiscal, L.enc), desc(a.fiscal, a.enc), a.motivo);
-      L.fiscal = a.fiscal;
-      L.enc = a.enc;
+      c.aud("Alterou responsáveis do lote", `Lote ${L.id}`, desc(L.fiscal, L.enc), `${desc(a.fiscal, a.enc)}; desde ${fmtL(quando)}`, a.motivo);
+      trocarResponsaveis(c, L, { fiscal: a.fiscal, enc: a.enc }, a.motivo, quando);
       return ok("Responsáveis atualizados.");
     }
     case "lote.coord": {
@@ -453,16 +472,22 @@ function cadastro(c: Contexto, a: AcaoRH): Resultado {
       let n = 0;
       for (const id of a.ids) {
         const L = lote(st, id);
-        if (!L || L.coord === a.coord) continue;
+        if (!L || L.dir || L.coord === a.coord) continue;
         const ne = L.enc ? 0 : Object.values(st.est).filter((e) => e.lote === L.id && ["ENVIADA", "DEVOLVIDA_RH"].includes(e.status)).length;
         const nr = st.reemb.filter((r) => r.lote === L.id && r.status === "ENVIADA").length;
         c.aud("Trocou o Coordenador responsável", `Lote ${L.id}`, L.coord ? `${L.coord} · ${nomeU(st, L.coord)}` : "não definido", `${a.coord} · ${novo.nome} · pendências transferidas: ${ne} estatística(s), ${nr} reembolso(s)`, a.motivo);
-        L.coord = a.coord;
+        trocarResponsaveis(c, L, { coord: a.coord }, a.motivo);
         n++;
       }
       if (n) c.notificar([a.coord], `Você é o Coordenador responsável de ${n} lote(s): aprova os reembolsos e trata a estatística dos lotes sem encarregado.`);
       return ok(n ? `${novo.nome} é o Coordenador responsável de ${n} lote(s).` : "Nada mudou: os lotes já tinham esse responsável.");
     }
+    case "colab.direcionar":
+      return vazio(a.motivo) ? erro(SEM_MOTIVO) : direcionar(c, { mats: a.mats, coord: a.coord, data: a.inicio, motivo: a.motivo });
+    case "colab.retirar":
+      return vazio(a.motivo) ? erro(SEM_MOTIVO) : retirarDirecao(c, a.mats, a.motivo);
+    case "colab.excluir":
+      return vazio(a.motivo) ? erro(SEM_MOTIVO) : excluirColaboradores(c, a.mats, a.motivo.trim());
     case "afast.criar":
       return criarAfastamento(c, a);
     case "afast.retorno":
@@ -632,6 +657,12 @@ function despachar(c: Contexto, a: Acao): Resultado {
       return comApagar(c, a.id);
     case "comunicado.lembrar":
       return comLembrar(c, a.id);
+    case "cartao.importar":
+      return importarCartoes(c, a);
+    case "cartao.incluir":
+      return incluirCartao(c, a.comp, a.mat);
+    case "cartao.registrar":
+      return registrarCartao(c, a);
     case "auditar":
       c.aud(a.acao.slice(0, 120), a.ent.slice(0, 200), "", (a.depois ?? "").slice(0, 300));
       return ok("");
@@ -643,6 +674,7 @@ function despachar(c: Contexto, a: Acao): Resultado {
 /** Única porta de escrita: roda no servidor e, sem sinal, no próprio celular. */
 export function executar(st: Estado, u: Usuario, a: Acao, amb: Ambiente): Resultado {
   limparIndice(st);
+  efetivarLotes(st, amb.hoje);
   try {
     return despachar(contexto(st, u, amb), a);
   } finally {

@@ -2,7 +2,7 @@
 
 import { APP_NOME, EMPRESA, ROT_PERFIL, comNaoLidos, fmtEm, navItens, permitidaView, subsVigentes, nomeU } from "@limpebras/domain";
 import {
-  ArrowLeftRight, BarChart3, Bell, BellRing, CalendarCheck, CalendarDays, ClipboardCheck, Cloud, CloudOff, CloudUpload, Eye, EyeOff, FileUp, History, House, KeyRound, LayoutGrid, ListChecks, LogIn, LogOut, Map as MapIcon, Megaphone, Menu, PartyPopper, Receipt, ScrollText, Settings, ShieldCheck, Smartphone, Tags, TreePalm, UserMinus, UserRound, UserRoundSearch, Users, UserCog, WifiOff, X, ChevronDown,
+  ArrowLeftRight, BarChart3, Bell, BellRing, CalendarCheck, CalendarClock, CalendarDays, ClipboardCheck, Clock, Cloud, CloudOff, CloudUpload, Eye, EyeOff, FileSpreadsheet, FileUp, History, House, KeyRound, LayoutGrid, ListChecks, LogIn, LogOut, Map as MapIcon, Megaphone, Menu, PartyPopper, Receipt, ScrollText, Settings, ShieldCheck, Smartphone, Tags, TreePalm, UserMinus, UserRound, UserRoundCheck, UserRoundSearch, Users, UserCog, WifiOff, X, ChevronDown,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Aviso, Button, Folha, Janela, Suspenso, TelaEsqueleto, Toasts, abrirJanela } from "@/components/ui";
@@ -13,6 +13,9 @@ import { type Loja, atualizar, avisar, descartarRejeitada, fecharAviso, iniciar,
 import { ir, useRota } from "@/lib/rota";
 import { Aprovacoes, Conferir, Equipe, HistoricoOrientador, Mes, PainelEncarregado, PainelOrientador, Preencher } from "@/views/campo";
 import { Afastamentos } from "@/views/afastamentos";
+import { CartoesPonto } from "@/views/cartao";
+import { Experiencia, RelatorioFopag } from "@/views/folha";
+import { ConsultaColaboradores, Direcionar, ExcluirColaboradores, HistoricoLotes } from "@/views/vinculos";
 import { Enviados, Leitura, NovoComunicado, Recebidos, VerComunicado } from "@/views/comunicados";
 import { type Tela, useOrdem } from "@/views/comum";
 import { Acompanhamentos, Analise, PainelGerencial, ReembolsoEncarregado, ReembolsoGerencial, ReembolsoRH } from "@/views/gestao";
@@ -27,20 +30,23 @@ const TELAS: Record<string, React.ComponentType<Tela>> = {
   "r-painel": PainelRH, "r-mes": Mes, "r-aprovar": AprovacoesRH, "r-conferir": Conferir, "r-acomp": Acompanhamentos, "r-reemb": ReembolsoRH,
   "r-colab": Colaboradores, "r-lotes": Lotes, "r-ferias": Ferias, "r-afast": Afastamentos, "r-feriados": Feriados, "r-subs": Substitutos, "r-ocorr": Ocorrencias,
   "r-import": Importacao, "r-relat": Relatorios, "r-audit": Auditoria, "r-config": Configuracao,
+  "f-cartao": CartoesPonto, "e-cartao": CartoesPonto, "s-cartao": CartoesPonto, "r-cartao": CartoesPonto, "f-exper": Experiencia, "e-exper": Experiencia, "s-exper": Experiencia, "r-exper": Experiencia,
+  "e-hist": HistoricoLotes, "s-hist": HistoricoLotes, "r-hist": HistoricoLotes, "s-colab": ConsultaColaboradores, "s-relat": Relatorios, "r-fopag": RelatorioFopag, "r-direc": Direcionar, "r-excluir": ExcluirColaboradores,
   com: Recebidos, "com-novo": NovoComunicado, "com-ver": VerComunicado, "com-env": Enviados, "com-acomp": Leitura, notif: Notificacoes,
 };
 const ICONES: Record<string, React.ComponentType<{ className?: string; size?: number }>> = {
   painel: LayoutGrid, preencher: ClipboardCheck, grade: CalendarDays, mes: CalendarDays, equipe: Users, historico: History, aprovar: CalendarCheck, reemb: Receipt, analise: BarChart3,
   acomp: UserRoundSearch, colab: Users, lotes: MapIcon, usuarios: UserCog, ferias: TreePalm, afast: UserMinus, feriados: PartyPopper, subs: ArrowLeftRight, ocorr: Tags, import: FileUp,
-  relat: ScrollText, audit: ShieldCheck, config: Settings, com: Megaphone,
+  relat: ScrollText, audit: ShieldCheck, config: Settings, com: Megaphone, cartao: Clock, exper: CalendarClock, hist: History, fopag: FileSpreadsheet, direc: UserRoundCheck,
 };
 const icone = (id: string) => ICONES[id.includes("-") ? id.split("-")[1]! : id] ?? ListChecks;
 /** Rótulos curtos para a barra do celular. */
 const CURTO: Record<string, string> = { "Minha equipe": "Equipe", "Painel do encarregado": "Painel", "Mês (encarregado)": "Mês enc.", Acompanhamentos: "Acomp.", Colaboradores: "Colab.", "Sem encarregado": "Sem enc.", Comunicados: "Avisos" };
 
 const GRUPOS = [
-  { rotulo: "Cadastros", ids: ["r-colab", "r-lotes", "r-usuarios", "r-ferias", "r-afast", "r-feriados", "r-subs", "r-ocorr"] },
-  { rotulo: "Dados", ids: ["r-import", "r-relat", "r-audit"] },
+  { rotulo: "Cadastros", ids: ["r-colab", "r-lotes", "r-direc", "r-usuarios", "r-ferias", "r-afast", "r-feriados", "r-subs", "r-ocorr"] },
+  { rotulo: "Dados", ids: ["r-import", "r-relat", "r-fopag", "r-exper", "r-cartao", "r-hist", "r-audit"] },
+  { rotulo: "Consultas", ids: ["s-colab", "s-relat", "s-cartao", "s-exper", "s-hist"] },
 ];
 const iniciais = (nome: string) => nome.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("");
 
@@ -292,7 +298,7 @@ function Estrutura({ loja }: { loja: Loja }) {
     else if (!navDesk.some((e) => "grupo" in e && e.grupo === g)) navDesk.push({ grupo: g, itens: itens.filter((x) => g.ids.includes(x.id)) });
   }
   // Na barra do celular cabem 5: com mais itens, ficam os de uso diário em campo e o resto vai para "Mais".
-  const PRIORIDADE = ["f-painel", "f-preencher", "e-painel", "e-aprovar"];
+  const PRIORIDADE = ["s-painel", "f-painel", "f-preencher", "e-painel", "e-aprovar"];
   const peso = (id: string) => (PRIORIDADE.includes(id) ? PRIORIDADE.indexOf(id) : 99);
   const naBarra = abas.length > 5 ? [...abas].sort((a, b) => peso(a.id) - peso(b.id)).slice(0, 4) : abas;
   const quem = `${ROT_PERFIL[u.perfil]} · mat. ${u.mat}${subs.length ? ` · substituindo ${subs.map((s) => nomeU(st, s.titular)).join(", ")}` : ""}`;

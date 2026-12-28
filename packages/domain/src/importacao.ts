@@ -1,7 +1,8 @@
 import type { Contexto } from "./acoes.ts";
 import { addDias, difDias, diasEntre, fmt, fmtL, hojeSP } from "./datas.ts";
 import { criarAfastamento, desligar, registrarRetorno } from "./efeitos.ts";
-import { EDITAVEL, ROT_PERFIL, STATUS, TXT_FJ, aplicarAusenciasCadastradas, codigo, codigoFixo, colab, est, feriasDe, impedimentoPerfil, lancavel, lote, noQuadro, nomeU, problemas, usuario, validarAfastamento } from "./regras.ts";
+import { EDITAVEL, ROT_PERFIL, STATUS, TXT_FJ, aplicarAusenciasCadastradas, codigo, codigoFixo, colab, est, feriasDe, impedimentoPerfil, lancavel, lote, loteEm, noQuadro, nomeU, problemas, usuario, validarAfastamento } from "./regras.ts";
+import { dataMudanca, impedimentoLote, mudarLote, trocarResponsaveis } from "./vinculos.ts";
 import type { Estado, Itens, Perfil, Usuario } from "./tipos.ts";
 
 /* ---------- planilhas de cadastro (bloqueio total) ---------- */
@@ -93,6 +94,7 @@ export const IMPORTADORES: Record<TipoImport, Importador> = {
       x.enc = s(p[3]).trim();
       if (!/^[A-Z0-9-]{1,10}$/.test(s(x.id))) return "Lote inválido.";
       const L = lote(st, s(x.id));
+      if (L?.dir || s(x.id).startsWith("DIR-")) return "Grupo direcionado ao Coordenador: use a tela “Direcionar ao Coordenador”.";
       if (!L && !x.nome) return "Lote novo precisa de nome.";
       if (x.fis) {
         const f = usuario(st, s(x.fis));
@@ -128,8 +130,8 @@ export const IMPORTADORES: Record<TipoImport, Importador> = {
       }
       const a = `${L.nome} · ${nomeU(c.st, L.fiscal)}`;
       if (x.nome) L.nome = s(x.nome);
-      if (x.fis) L.fiscal = s(x.fis);
-      if (x.enc) L.enc = s(x.enc);
+      const novo = { fiscal: s(x.fis) || L.fiscal, enc: s(x.enc) || L.enc };
+      if (novo.fiscal !== L.fiscal || novo.enc !== L.enc) trocarResponsaveis(c, L, novo, "Importação de planilha");
       c.aud("Importação: atualizou lote", `Lote ${x.id}`, a, `${L.nome} · ${nomeU(c.st, L.fiscal)}`, "Importação de planilha");
     },
   },
@@ -137,7 +139,7 @@ export const IMPORTADORES: Record<TipoImport, Importador> = {
     nome: "Colaboradores",
     cols: ["Matrícula", "Nome", "Cargo", "Lote", "Admissão", "Desligamento"],
     dica: "Matrícula já cadastrada é atualizada; matrícula nova é incluída. Admissão e desligamento (último dia) são opcionais: célula vazia mantém o que está no cadastro.",
-    validar(st, p, x) {
+    validar(st, p, x, quem) {
       x.mat = p[0];
       x.nome = p[1];
       x.cargo = s(p[2]);
@@ -158,7 +160,13 @@ export const IMPORTADORES: Record<TipoImport, Importador> = {
       const m: string[] = [];
       if (c.nome !== x.nome) m.push("nome");
       if (c.cargo !== x.cargo) m.push("cargo");
-      if (c.lote !== x.lote) m.push("lote");
+      if (c.lote !== x.lote) {
+        if (lote(st, s(x.lote))?.dir) return "Grupo direcionado ao Coordenador: use a tela “Direcionar ao Coordenador”.";
+        x.data = dataMudanca(st, c, s(x.lote), quem.hoje);
+        const e = impedimentoLote(st, c, s(x.lote), s(x.data), quem.hoje);
+        if (e) return e;
+        m.push(`lote a partir de ${fmtL(s(x.data))}`);
+      }
       if (x.adm && c.admissao !== x.adm) m.push("admissão");
       if (x.desl && c.desligado !== x.desl) m.push("desligamento");
       x.acao = m.length ? `Atualizar: ${m.join(", ")}` : "Sem mudança";
@@ -170,7 +178,7 @@ export const IMPORTADORES: Record<TipoImport, Importador> = {
         const a = `${col.nome} / ${col.cargo} / lote ${col.lote}`;
         col.nome = s(x.nome);
         col.cargo = s(x.cargo);
-        col.lote = s(x.lote);
+        if (x.data) mudarLote(c, col, s(x.lote), s(x.data), "Importação de planilha");
         c.aud("Importação: atualizou colaborador", `Colaborador ${x.mat}`, a, `${x.nome} / ${x.cargo} / lote ${x.lote}`, "Importação de planilha");
       } else {
         col = { mat: s(x.mat), nome: s(x.nome), cargo: s(x.cargo), lote: s(x.lote), ativo: true, folga: [] };
@@ -195,25 +203,37 @@ export const IMPORTADORES: Record<TipoImport, Importador> = {
   },
   vinculos: {
     nome: "Colaboradores por lote",
-    cols: ["Matrícula", "Lote"],
-    prev: ["Matrícula", "Nome", "Lote"],
-    dica: "Quem muda de lote é transferido a partir de hoje; os dias anteriores continuam no lote antigo.",
-    validar(st, p, x) {
+    cols: ["Matrícula", "Lote", "Data efetiva", "Motivo"],
+    prev: ["Matrícula", "Nome", "Lote", "Data efetiva", "Motivo"],
+    dica: "Data efetiva e motivo são opcionais. Sem data, vale a partir de hoje (ou de amanhã, se a estatística de hoje já foi enviada). Os dias anteriores continuam no lote antigo.",
+    validar(st, p, x, quem) {
       x.mat = p[0];
       x.lote = s(p[1]).trim().toUpperCase();
       const c = colab(st, s(x.mat));
       if (!c) return "Matrícula não cadastrada.";
       x.nome = c.nome;
       if (!lote(st, s(x.lote))) return `Lote ${x.lote} não cadastrado.`;
-      x.acao = c.lote === x.lote ? "Já está no lote" : `Transferir do lote ${c.lote || "(sem lote)"}`;
+      if (lote(st, s(x.lote))?.dir) return "Grupo direcionado ao Coordenador: use a tela “Direcionar ao Coordenador”.";
+      x.data = pdata(p[2]);
+      x.motivo = s(p[3]).trim() || "Importação de planilha";
+      if (s(p[2]).trim() && !x.data) return "Data inválida (use dd/mm/aaaa).";
+      if (c.lote === x.lote && !x.data) {
+        x.acao = "Já está no lote";
+        return;
+      }
+      x.data ??= dataMudanca(st, c, s(x.lote), quem.hoje);
+      if (loteEm(c, s(x.data)) === x.lote) {
+        x.acao = "Já está no lote";
+        return;
+      }
+      x.acao = `Transferir do lote ${loteEm(c, s(x.data)) || "(sem lote)"}`;
+      return impedimentoLote(st, c, s(x.lote), s(x.data), quem.hoje) || undefined;
     },
-    mostrar: (_st, x) => [s(x.mat), s(x.nome), s(x.lote)],
+    mostrar: (_st, x) => [s(x.mat), s(x.nome), s(x.lote), x.data ? fmtL(s(x.data)) : "", s(x.motivo)],
     aplicar(c, x) {
       const col = colab(c.st, s(x.mat))!;
-      if (col.lote === x.lote) return;
-      const a = col.lote;
-      col.lote = s(x.lote);
-      c.aud("Importação: transferiu colaborador", `Colaborador ${x.mat}`, `lote ${a}`, `lote ${x.lote} a partir de ${fmtL(c.hoje)}`, "Importação de planilha");
+      const e = mudarLote(c, col, s(x.lote), s(x.data), s(x.motivo));
+      if (e) throw new Error(e);
     },
   },
   ferias: {
@@ -406,7 +426,7 @@ export function validarRelatorio(st: Estado, R: Relatorio, hoje: string) {
       erro(l.ref, l.mat, c.nome, "Lote", `Lote ${l.lote || "(vazio)"} não pertence a este relatório.`);
       continue;
     }
-    if (c.lote !== l.lote) {
+    if (!R.dias.some((d) => loteEm(c, d) === l.lote)) {
       erro(l.ref, l.mat, c.nome, "Lote", `Colaborador não pertence ao Lote ${l.lote} (está no Lote ${c.lote}).`);
       continue;
     }
@@ -433,6 +453,7 @@ export function validarRelatorio(st: Estado, R: Relatorio, hoje: string) {
       if (!f && cod === "FE") return erro(ref, l.mat, c.nome, campo, "FE só para quem tem férias cadastradas pelo RH.");
       if (c.admissao && d < c.admissao) return erro(ref, l.mat, c.nome, campo, `Antes da admissão (${fmtL(c.admissao)}): o preenchimento começa nessa data.`);
       if (!noQuadro(c, d)) return erro(ref, l.mat, c.nome, campo, `Depois do desligamento (${fmtL(c.desligado!)}): não recebe lançamentos.`);
+      if (loteEm(c, d) !== l.lote) return erro(ref, l.mat, c.nome, campo, `Neste dia o colaborador estava ${loteEm(c, d) ? `no Lote ${loteEm(c, d)}` : "sem lote"}.`);
       const e = est(st, l.lote, d);
       const fixo = codigoFixo(st, c, d, e?.itens[l.mat]);
       if (fixo && cod !== fixo.cod) return erro(ref, l.mat, c.nome, campo, `${fixo.texto} (informado pelo RH): o dia só aceita ${fixo.cod}. Deixe em branco que o sistema preenche.`);

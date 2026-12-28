@@ -1,6 +1,6 @@
 import type { Contexto } from "./acoes.ts";
 import { addDias, fmt, fmtL } from "./datas.ts";
-import { CODIGOS_RH, EDITAVEL, STATUS, codigoFixo, colab, diasParaSair, encarregadosDe, fiscaisDe, lote, validarAfastamento } from "./regras.ts";
+import { CODIGOS_RH, EDITAVEL, STATUS, codigoFixo, colab, diasParaSair, encarregadosDe, fiscaisDe, lote, loteEm, validarAfastamento } from "./regras.ts";
 import type { Afastamento, Colaborador, Estatistica, StatusDia } from "./tipos.ts";
 
 /** Muda a etapa do dia e registra no histórico e na auditoria. */
@@ -10,7 +10,7 @@ export function mudarStatus(c: Contexto, e: Estatistica, para: StatusDia, acao: 
   e.hist.push({ em: c.agora, por: c.u.mat, acao, para, ...extra });
   c.aud(acao, `Estatística lote ${e.lote} de ${fmtL(e.data)}`, STATUS[de]!.t, STATUS[para]!.t, extra.motivo ?? "");
   // Um dia enviado pode liberar a saída de quem foi desligado; um dia devolvido ou reaberto traz a pessoa de volta.
-  for (const x of c.st.colab) if (x.desligado && x.lote === e.lote && e.data <= x.desligado) atualizarDesligado(c, x);
+  for (const x of c.st.colab) if (x.desligado && loteEm(x, e.data) === e.lote && e.data <= x.desligado) atualizarDesligado(c, x);
 }
 
 /** O desligado continua no lote enquanto faltar enviar algum dia até a data do desligamento. Devolve os dias que faltam. */

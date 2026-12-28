@@ -66,12 +66,19 @@ export const colabsLote = (st: Estado, id: string, ordem?: OrdemPessoas) => st.c
 /* ---------- quem entra na estatística do dia ---------- */
 /** Da admissão até o desligamento, inclusive. */
 export const noQuadro = (c: Colaborador, data: string) => (!c.admissao || data >= c.admissao) && (c.desligado ? data <= c.desligado : c.ativo);
+/** Lote do colaborador na data. */
+export function loteEm(c: Colaborador, data: string) {
+  if (!c.vinc?.length) return c.lote;
+  let r = c.vinc[0]!.lote;
+  for (const v of c.vinc) if (v.ini <= data) r = v.lote;
+  return r;
+}
 /** Quem precisa ser preenchido no dia. */
-export const colabsDia = (st: Estado, id: string, data: string, ordem?: OrdemPessoas) => st.colab.filter((c) => c.lote === id && noQuadro(c, data)).sort(cmpPessoa(ordem));
+export const colabsDia = (st: Estado, id: string, data: string, ordem?: OrdemPessoas) => st.colab.filter((c) => loteEm(c, data) === id && noQuadro(c, data)).sort(cmpPessoa(ordem));
 /** Para consulta: quem estava no quadro em algum dos dias e, com `lancados`, também quem tem lançamento no lote (já saiu ou mudou de lote). */
 export function pessoasPeriodo(st: Estado, id: string, dias: string[], ordem?: OrdemPessoas, lancados = true) {
   const com = new Set(lancados ? dias.flatMap((d) => Object.keys(st.est[`${id}|${d}`]?.itens ?? {})) : []);
-  return st.colab.filter((c) => com.has(c.mat) || (c.lote === id && dias.some((d) => noQuadro(c, d)))).sort(cmpPessoa(ordem));
+  return st.colab.filter((c) => com.has(c.mat) || dias.some((d) => loteEm(c, d) === id && noQuadro(c, d))).sort(cmpPessoa(ordem));
 }
 
 /* ---------- situações informadas pelo RH ---------- */
@@ -127,7 +134,9 @@ export function diasParaSair(st: Estado, c: Colaborador): string[] {
   for (const e of Object.values(st.est)) if (e.lote === L.id && e.data < ini) ini = e.data;
   if (c.admissao && c.admissao > ini) ini = c.admissao;
   return diasEntre(ini, c.desligado).filter((d) => {
-    const e = est(st, L.id, d);
+    const l = loteEm(c, d);
+    if (!l) return false;
+    const e = est(st, l, d);
     return !e || EDITAVEL.includes(e.status);
   });
 }
@@ -160,7 +169,7 @@ export const fiscaisDe = (st: Estado, L: Lote, hoje: string) => [L.fiscal, ...su
 export function impedimentoPerfil(st: Estado, editor: Usuario, alvo: Usuario, hoje: string): string {
   if (alvo.mat === editor.mat) return "Você não pode alterar o seu próprio perfil.";
   if (alvo.ativo && alvo.perfil === "RH" && !rhs(st).some((m) => m !== alvo.mat)) return "É o único acesso de RH ativo.";
-  const lotes = st.lotes.filter((l) => [l.fiscal, l.enc, l.coord].includes(alvo.mat)).map((l) => l.id);
+  const lotes = st.lotes.filter((l) => [l.fiscal, l.enc, l.coord].includes(alvo.mat) && (!l.dir || st.colab.some((c) => c.lote === l.id && c.ativo))).map((l) => l.id);
   if (lotes.length) return `Responde pelo(s) lote(s) ${lotes.join(", ")}. Defina outro responsável antes de alterar o perfil.`;
   if (st.subs.some((s) => s.ativo && s.fim >= hoje && (s.titular === alvo.mat || s.subst === alvo.mat))) return "Está em uma substituição vigente ou agendada. Encerre a substituição antes de alterar o perfil.";
   return "";
@@ -168,7 +177,12 @@ export function impedimentoPerfil(st: Estado, editor: Usuario, alvo: Usuario, ho
 export const rhs = (st: Estado) => st.usuarios.filter((u) => u.perfil === "RH" && u.ativo).map((u) => u.mat);
 
 export const est = (st: Estado, l: string, d: string): Estatistica | undefined => st.est[chaveDia(l, d)];
-export const statusDia = (st: Estado, l: string, d: string, hoje: string): string => est(st, l, d)?.status ?? (d <= hoje ? "PENDENTE" : "FUTURO");
+export function statusDia(st: Estado, l: string, d: string, hoje: string): string {
+  const e = est(st, l, d);
+  if (e) return e.status;
+  // Grupo direcionado ao Coordenador só cobra os dias em que há alguém nele.
+  return d > hoje || (lote(st, l)?.dir && !colabsDia(st, l, d).length) ? "FUTURO" : "PENDENTE";
+}
 export const podeFiscalEditar = (st: Estado, u: Usuario, L: Lote, d: string, hoje: string) =>
   d <= hoje && lotesFiscal(st, u, hoje).some((l) => l.id === L.id) && [...EDITAVEL, "PENDENTE"].includes(statusDia(st, L.id, d, hoje));
 export function podeEncDecidir(st: Estado, u: Usuario, e: Estatistica, hoje: string) {
@@ -185,6 +199,7 @@ export const bloqueioEnvio = (st: Estado, L: Lote) =>
 export function situacaoLote(st: Estado, L: Lote): [Tom, string, string] {
   if (!coordResp(st, L))
     return ["bad", "Bloqueado", L.enc ? "Sem Coordenador responsável válido: envio de reembolsos bloqueado (a estatística segue ao encarregado)." : "Sem encarregado e sem Coordenador responsável válido: envio da estatística e dos reembolsos bloqueado."];
+  if (L.dir) return ["info", "Direcionado", "O próprio Coordenador preenche e envia direto ao RH."];
   if (!L.enc) return ["alerta", "Atenção", "Sem encarregado: a estatística segue ao Coordenador responsável, que também solicita os reembolsos."];
   return ["ok", "OK", "Estatística ao encarregado; reembolsos ao Coordenador responsável."];
 }
@@ -196,7 +211,7 @@ export function inicioSuspensao(st: Estado, mat: string, data: string, itens: It
   if (!c) return null;
   let d = addDias(data, -1);
   for (let g = 0; g < 60; g++, d = addDias(d, -1)) {
-    const x = est(st, c.lote, d)?.itens[mat];
+    const x = est(st, loteEm(c, d), d)?.itens[mat];
     if (!x || x.c !== "SU") return null;
     if (x.j) return d;
   }
@@ -397,15 +412,20 @@ const n = (id: string, rotulo: string): ItemNav => ({ id, rotulo });
 export function navItens(st: Estado, u: Usuario, hoje: string): ItemNav[] {
   let r: ItemNav[] = [];
   if (u.perfil === "RH")
-    r = [n("r-painel", "Início"), n("r-mes", "Mês"), n("r-aprovar", "Aprovações"), n("r-acomp", "Acompanhamentos"), n("r-reemb", "Reembolsos"), n("r-colab", "Colaboradores"), n("r-lotes", "Lotes e equipes"), n("r-usuarios", "Usuários"), n("r-ferias", "Férias"), n("r-afast", "Afastamentos"), n("r-feriados", "Feriados"), n("r-subs", "Substitutos"), n("r-ocorr", "Ocorrências"), n("r-import", "Importação"), n("r-relat", "Relatórios"), n("r-audit", "Auditoria"), n("r-config", "Configuração")];
+    r = [n("r-painel", "Início"), n("r-mes", "Mês"), n("r-aprovar", "Aprovações"), n("r-acomp", "Acompanhamentos"), n("r-reemb", "Reembolsos"), n("r-cartao", "Cartão de ponto"), n("r-exper", "Vencimento de experiência"), n("r-fopag", "Relatório FOPAG"), n("r-hist", "Histórico de lotes"), n("r-direc", "Direcionar ao Coordenador"), n("r-colab", "Colaboradores"), n("r-lotes", "Lotes e equipes"), n("r-usuarios", "Usuários"), n("r-ferias", "Férias"), n("r-afast", "Afastamentos"), n("r-feriados", "Feriados"), n("r-subs", "Substitutos"), n("r-ocorr", "Ocorrências"), n("r-import", "Importação"), n("r-relat", "Relatórios"), n("r-audit", "Auditoria"), n("r-config", "Configuração")];
   else if (consultaGer(u)) {
-    r = [n("s-painel", "Início"), n("s-mes", "Mês"), n("s-analise", "Estatísticas"), n("s-acomp", "Ausências"), n("s-reemb", "Reembolsos")];
-    if (lotesCoordResp(st, u).length) r.splice(1, 0, n("s-aprovar", "Sem encarregado"));
+    r = [n("s-painel", "Início"), n("s-mes", "Mês"), n("s-analise", "Estatísticas"), n("s-acomp", "Ausências"), n("s-reemb", "Reembolsos"), n("s-colab", "Colaboradores"), n("s-relat", "Relatórios"), n("s-cartao", "Cartão de ponto"), n("s-exper", "Vencimento de experiência"), n("s-hist", "Histórico de lotes")];
+    if (lotesFiscal(st, u, hoje).length) r.splice(1, 0, n("f-preencher", "Preencher"));
+    if (lotesCoordResp(st, u).some((l) => !l.dir)) r.splice(1, 0, n("s-aprovar", "Sem encarregado"));
   } else {
     const fiscal = u.perfil === "FISCAL" || lotesFiscal(st, u, hoje).length > 0;
     if (fiscal) r = [n("f-painel", "Início"), n("f-preencher", "Preencher"), n("f-grade", "Mês"), n("f-equipe", "Minha equipe"), n("f-historico", "Histórico")];
     if (u.perfil === "ENCARREGADO" || lotesEnc(st, u, hoje).length)
       r.push(n("e-painel", u.perfil === "ENCARREGADO" ? "Início" : "Painel do encarregado"), n("e-mes", fiscal ? "Mês (encarregado)" : "Mês"), n("e-aprovar", "Aprovações"), n("e-reemb", "Reembolsos"), n("e-equipe", "Equipe"));
+    // Decisão do RH (22/12/2026): o orientador não consulta o histórico, nem quando substitui um encarregado.
+    if (u.perfil === "ENCARREGADO") r.push(n("e-hist", "Histórico de lotes"));
+    const p = fiscal ? "f" : "e";
+    r.push(n(`${p}-cartao`, "Cartão de ponto"), n(`${p}-exper`, "Vencimento de experiência"));
   }
   r.push(n("com", "Comunicados"));
   return r;

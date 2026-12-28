@@ -1,12 +1,23 @@
-import { type Estado, type Usuario, addDias, comPodeAcompanhar, comPodeVer, consultaGer, ehFalta, lotesEnc, lotesFiscal, motivoFinalDe } from "@limpebras/domain";
+import { type Colaborador, type Estado, type Usuario, addDias, comPodeAcompanhar, comPodeVer, compsCartao, consultaGer, efetivarLotes, ehFalta, lotesEnc, lotesFiscal, motivoFinalDe } from "@limpebras/domain";
 
 /** Recorta o estado para o que cada perfil pode ver. É isto que vai para o aparelho. */
 export function recortar(st: Estado, u: Usuario, hoje: string): Estado {
+  efetivarLotes(st, hoje);
   const tudo = u.perfil === "RH" || consultaGer(u);
-  const lotes = tudo ? st.lotes : [...new Set([...lotesFiscal(st, u, hoje), ...lotesEnc(st, u, hoje)])];
-  const idsLote = new Set(lotes.map((l) => l.id));
-  const colab = tudo ? st.colab : st.colab.filter((c) => idsLote.has(c.lote));
-  const mats = new Set(colab.map((c) => c.mat));
+  const todosLotes = tudo ? st.lotes : [...new Set([...lotesFiscal(st, u, hoje), ...lotesEnc(st, u, hoje)])];
+  const idsLote = new Set(todosLotes.map((l) => l.id));
+  const enc = u.perfil === "ENCARREGADO";
+  // Orientador não recebe o histórico de responsáveis.
+  const lotes = tudo || enc ? todosLotes : todosLotes.map(({ resp: _, ...l }) => l);
+  // Quem saiu do lote continua visível nos dias em que esteve nele; dados pessoais, só enquanto a saída é recente.
+  const limite = addDias(hoje, -100);
+  const passou = (c: Colaborador, desde: string) => c.vinc?.some((v, i) => idsLote.has(v.lote) && (c.vinc![i + 1]?.ini ?? "9") >= desde);
+  const colab = tudo
+    ? st.colab
+    : st.colab
+        .filter((c) => idsLote.has(c.lote) || passou(c, enc ? "" : limite))
+        .map((c) => (c.vinc && !enc ? { ...c, vinc: c.vinc.map(({ lote, ini }) => ({ lote, ini })) } : c));
+  const mats = new Set(colab.filter((c) => idsLote.has(c.lote) || passou(c, limite)).map((c) => c.mat));
   const meu = <T extends { mat: string }>(l: T[]) => (tudo ? l : l.filter((x) => mats.has(x.mat)));
 
   // Dias antigos vão só com as faltas, que é o que os alertas precisam.
@@ -47,6 +58,12 @@ export function recortar(st: Estado, u: Usuario, hoje: string): Estado {
               .map(([k, f]) => [k, { status: f.status, eventos: [], ...(f.status === "FINALIZADO" ? { motivoFinal: motivoFinalDe(f) } : {}) }]),
           ),
     avisados: {},
+    // Cartões dos últimos meses; fora do RH e da consulta geral, só os dos próprios lotes e sem o histórico.
+    cartoes: Object.fromEntries(
+      Object.entries(st.cartoes)
+        .filter(([, k]) => compsCartao(hoje).includes(k.comp) && (tudo || idsLote.has(k.lote)))
+        .map(([id, k]) => [id, tudo ? k : { ...k, hist: [] }]),
+    ),
     com,
     impRH: u.perfil === "RH" ? st.impRH.slice(-20) : [],
     notif: [],

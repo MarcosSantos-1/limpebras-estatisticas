@@ -1,6 +1,6 @@
 /** Excel e PDF gerados no próprio aparelho. As bibliotecas só são carregadas quando usadas. */
 import {
-  type Comunicado, type Estado, type Lote, type Relatorio, type Usuario, APP_NOME, COM_ROT, DSEM, DSEM_L, MARCA_PDF, MARCA_XLSX, agoraSP, codigoFixo, codigoRel, comCod, diaSemana, diasEntre, ehFalta, est, feriado, fmt, fmtEm, fmtL, hojeSP, lote, nomeU, periodoRelOk, pessoasPeriodo, vermelho,
+  type Comunicado, type Estado, type Lote, type Relatorio, type Usuario, APP_NOME, ROT_CARTAO, ST_REEMB, casosConsecutivos, fichaDe, motivoFinalDe, periodosDe, respEm, rotCartao, sitCartao, COM_ROT, DSEM, DSEM_L, MARCA_PDF, MARCA_XLSX, agoraSP, codigoFixo, codigoRel, comCod, diaSemana, diasEntre, ehFalta, est, feriado, fmt, fmtEm, fmtL, hojeSP, lote, nomeU, periodoRelOk, pessoasPeriodo, vermelho,
 } from "@limpebras/domain";
 
 export function baixar(nome: string, blob: Blob) {
@@ -351,4 +351,167 @@ export async function pdfComunicado(c: Comunicado, u: Usuario) {
   doc.setFontSize(8);
   doc.text(`Baixado em ${fmtEm(agoraSP())} por ${u.nome} (mat. ${u.mat})`, M, H - 10);
   return doc.output("blob");
+}
+
+/* ---------- planilhas e PDFs de listas ---------- */
+export type AbaPlanilha = { nome: string; cab: string[]; linhas: (string | number)[][]; topo?: string[] };
+/** Excel simples: cabeçalho fixo, filtro e largura pelo conteúdo. Texto nunca vira fórmula (o exceljs grava como texto). */
+export async function planilha(abas: AbaPlanilha[]) {
+  const Excel = await excel();
+  const wb = new Excel.Workbook();
+  wb.creator = `${APP_NOME} · Limpebras SP`;
+  for (const a of abas) {
+    const n = a.topo?.length ? a.topo.length + 2 : 1;
+    const ws = wb.addWorksheet(a.nome.replace(/[\\/?*[\]:]/g, "-").slice(0, 31), { views: [{ state: "frozen", ySplit: n }], pageSetup: { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+    a.topo?.forEach((x, i) => {
+      ws.getCell(i + 1, 1).value = x;
+      ws.getCell(i + 1, 1).font = { bold: i === 0, size: i === 0 ? 13 : 10 };
+    });
+    a.cab.forEach((x, j) => {
+      const c = ws.getCell(n, j + 1);
+      c.value = x;
+      c.font = { bold: true, color: { argb: "FFFFFFFF" } };
+      c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: AZ } };
+      c.alignment = { vertical: "middle", wrapText: true };
+    });
+    ws.addRows(a.linhas);
+    a.cab.forEach((x, j) => (ws.getColumn(j + 1).width = Math.min(60, Math.max(10, Math.min(x.length, 18) + 2, ...a.linhas.slice(0, 500).map((l) => String(l[j] ?? "").length + 2)))));
+    if (a.linhas.length) ws.autoFilter = { from: { row: n, column: 1 }, to: { row: n + a.linhas.length, column: a.cab.length } };
+  }
+  return new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+
+const RODAPE = (u: Usuario) => `Gerado em ${fmtEm(agoraSP())} por ${u.nome} (${u.mat})`;
+export async function pdfTabela(titulo: string, sub: string, u: Usuario, cab: string[], linhas: (string | number)[][]) {
+  const { jsPDF, autoTable } = await pdf();
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  autoTable(doc, {
+    head: [cab],
+    body: linhas.map((l) => l.map((x) => String(x).replace(/→/g, ">"))),
+    startY: 22,
+    margin: { left: 10, right: 10, top: 22, bottom: 14 },
+    theme: "grid",
+    styles: { fontSize: 7.5, cellPadding: 1.2, lineColor: [203, 213, 225], lineWidth: 0.1 },
+    headStyles: { fillColor: [0, 27, 82], textColor: 255 },
+    didDrawPage: () => {
+      doc.setTextColor(0, 27, 82);
+      doc.setFont("helvetica", "bold").setFontSize(13).text(titulo, 10, 12);
+      doc.setFont("helvetica", "normal").setFontSize(9).text(sub, 10, 17);
+    },
+  });
+  numerar(doc, u, 297, 210);
+  return doc.output("blob");
+}
+function numerar(doc: import("jspdf").jsPDF, u: Usuario, W: number, H: number) {
+  const n = doc.getNumberOfPages();
+  for (let p = 1; p <= n; p++) {
+    doc.setPage(p);
+    doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(71, 85, 105);
+    doc.text(RODAPE(u), 10, H - 6);
+    doc.text(`Página ${p} de ${n}`, W - 10, H - 6, { align: "right" });
+  }
+}
+
+const RGB: Record<string, [number, number, number]> = Object.fromEntries(Object.entries(XCOR).map(([k, h]) => [k, [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number]]));
+/** Estatística preenchida em PDF: um lote por parte, com a grade do período. Dia não finalizado sai marcado. */
+export async function pdfPreenchido(st: Estado, u: Usuario, ini: string, fim: string, lotes: Lote[]) {
+  if (!ini || !fim || fim < ini) throw new Error("A data final não pode ser anterior à data inicial.");
+  const dias = diasEntre(ini, fim);
+  if (dias.length > 31) throw new Error("O PDF aceita até 31 dias por vez.");
+  const { jsPDF, autoTable } = await pdf();
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  const cor = new Map(st.codigos.map((k) => [k.cod, RGB[k.cor] ?? RGB.neutro!]));
+  let n = 0;
+  [...lotes].sort((a, b) => a.id.localeCompare(b.id)).forEach((L) => {
+    const gente = pessoasPeriodo(st, L.id, dias, undefined, true);
+    if (!gente.length) return;
+    if (n) doc.addPage();
+    n += gente.length;
+    const r = respEm(L, fim)!;
+    const fin = dias.filter((d) => est(st, L.id, d)?.status === "FINALIZADA").length;
+    autoTable(doc, {
+      head: [["Matrícula", "Nome", ...dias.map((d) => `${DSEM[diaSemana(d)]![0]}\n${d.slice(8)}`), "Pres.", "Faltas"]],
+      body: gente.map((c) => {
+        const cods = dias.map((d) => est(st, L.id, d)?.itens[c.mat]?.c ?? "");
+        return [c.mat, c.nome, ...cods, cods.filter((x) => x === "P" || x === "LT").length, cods.filter((x) => ehFalta(x) || x === "FJ").length];
+      }),
+      startY: 26,
+      margin: { left: 8, right: 8, top: 26, bottom: 20 },
+      theme: "grid",
+      styles: { fontSize: 6.5, cellPadding: 0.8, halign: "center", valign: "middle", lineColor: [148, 163, 184], lineWidth: 0.1, textColor: [15, 30, 54] },
+      headStyles: { fillColor: [0, 27, 82], textColor: 255 },
+      columnStyles: { 0: { cellWidth: 14 }, 1: { cellWidth: 40, halign: "left" } },
+      didParseCell: (h) => {
+        const d = dias[h.column.index - 2];
+        if (!d) return;
+        if (h.section === "head") {
+          if (vermelho(st, d)) h.cell.styles.fillColor = [220, 38, 38];
+          return;
+        }
+        const c = cor.get(String(h.cell.raw));
+        if (c) h.cell.styles.fillColor = c;
+        else if (vermelho(st, d)) h.cell.styles.fillColor = [254, 226, 226];
+        if (est(st, L.id, d)?.status !== "FINALIZADA") h.cell.styles.fontStyle = "italic";
+      },
+      didDrawPage: () => {
+        doc.setTextColor(0, 27, 82);
+        doc.setFont("helvetica", "bold").setFontSize(13).text(`Estatística de presença · Lote ${L.id} ${L.nome}`, 8, 11);
+        doc.setFont("helvetica", "normal").setFontSize(9);
+        doc.text(`Período ${fmtL(ini)} a ${fmtL(fim)}  ·  Orientador: ${nomeU(st, r.fiscal)}  ·  Encarregado: ${r.enc ? nomeU(st, r.enc) : "-"}  ·  Coordenador: ${r.coord ? nomeU(st, r.coord) : "-"}`, 8, 16);
+        doc.text(`${fin} de ${dias.length} dia(s) finalizado(s) pelo RH. Em itálico: dia ainda não finalizado, pode mudar.`, 8, 21);
+        doc.setFontSize(6.5).text(doc.splitTextToSize(st.codigos.filter((c) => c.ativo).map((c) => `${c.cod} = ${c.nome}`).join("   "), 280).slice(0, 2), 8, 197);
+      },
+    });
+  });
+  if (!n) throw new Error("Não há lançamentos neste período.");
+  numerar(doc, u, 297, 210);
+  return { blob: doc.output("blob"), n };
+}
+
+/** Relatório completo (só RH): uma linha por colaborador e uma aba por histórico. Atestado sai sem CID. */
+export async function relatorioColaboradores(st: Estado, u: Usuario, hoje: string) {
+  const cols = [...st.colab].sort((a, b) => Number(a.mat) - Number(b.mat));
+  const nomes = new Map(cols.map((c) => [c.mat, c.nome]));
+  const L = new Map(st.lotes.map((l) => [l.id, l]));
+  const data = (d?: string | null) => (d ? fmtL(d) : "");
+  const rotLote = (id: string) => (L.get(id)?.dir ? "Direcionado ao Coordenador" : id || "Sem lote");
+  const quem = (m?: string | null) => (m ? nomeU(st, m) : "");
+  const pessoa = (m: string) => [Number(m), nomes.get(m) ?? ""];
+  const tot = new Map<string, Record<string, number>>();
+  const ult = new Map<string, string>();
+  for (const e of Object.values(st.est))
+    for (const [m, i] of Object.entries(e.itens)) {
+      if (!i.c) continue;
+      if (!tot.has(m)) tot.set(m, {});
+      tot.get(m)![i.c] = (tot.get(m)![i.c] ?? 0) + 1;
+      if (e.data > (ult.get(m) ?? "")) ult.set(m, e.data);
+    }
+  const cods = [...new Set([...tot.values()].flatMap((x) => Object.keys(x)))].sort();
+  const conta = (l: { mat: string }[], m: string) => l.filter((x) => x.mat === m).length;
+  const casos = casosConsecutivos(st);
+  const cartoes = Object.values(st.cartoes);
+  const porMat = <T extends { mat: string }>(l: T[]) => [...l].sort((a, b) => Number(a.mat) - Number(b.mat));
+  const abas: AbaPlanilha[] = [
+    {
+      nome: "Colaboradores",
+      cab: ["Matrícula", "Nome completo", "Função", "Unidade", "Lote", "Orientador", "Encarregado", "Coordenador", "Situação", "Situação na folha", "Admissão", "Desligamento", "Escala", "Férias atuais ou próximas: início", "Férias: fim", "Afastado desde", "Último lançamento", "Atestados", "Reembolsos", "Cartões de ponto"],
+      linhas: cols.map((c) => {
+        const l = L.get(c.lote);
+        const f = st.ferias.filter((x) => x.ativo && x.mat === c.mat && x.fim >= hoje).sort((a, b) => a.ini.localeCompare(b.ini))[0];
+        const a = st.afastamentos.find((x) => x.ativo && x.mat === c.mat && (!x.retorno || x.retorno > hoje));
+        return [Number(c.mat), c.nome, c.cargo, l?.unidade ?? c.unidade ?? "", rotLote(c.lote), l && !l.dir ? quem(l.fiscal) : "", quem(l?.enc), quem(l?.coord), c.desligado ? "Desligado" : c.ativo ? "Ativo" : "Inativo", c.situacao ?? "", data(c.admissao), data(c.desligado), c.escala ?? "", data(f?.ini), data(f?.fim), data(a?.ini), data(ult.get(c.mat)), conta(st.atestados, c.mat), conta(st.reemb, c.mat), conta(cartoes, c.mat)];
+      }),
+    },
+    { nome: "Lotes (histórico)", cab: ["Matrícula", "Nome completo", "Lote", "Início", "Fim", "Orientador", "Encarregado", "Coordenador"], linhas: cols.flatMap((c) => periodosDe(st, c).map((p) => [...pessoa(c.mat), rotLote(p.lote), p.ini ? data(p.ini) : "Início do sistema", data(p.fim), quem(p.fiscal), quem(p.enc), quem(p.coord)])) },
+    { nome: "Escalas", cab: ["Matrícula", "Nome completo", "Escala", "Folgas na semana"], linhas: cols.filter((c) => c.escala || c.folga?.length).map((c) => [...pessoa(c.mat), c.escala ?? "", (c.folga ?? []).map((d) => DSEM[d]).join(", ")]) },
+    { nome: "Férias", cab: ["Matrícula", "Nome completo", "Início", "Fim", "Situação"], linhas: porMat(st.ferias).map((f) => [...pessoa(f.mat), data(f.ini), data(f.fim), !f.ativo ? "Canceladas" : f.ini > hoje ? "Agendadas" : f.fim < hoje ? "Concluídas" : "Em férias"]) },
+    { nome: "Afastamentos", cab: ["Matrícula", "Nome completo", "Tipo", "Situação na folha", "Início", "Retorno", "Situação"], linhas: porMat(st.afastamentos).map((a) => [...pessoa(a.mat), a.cod ?? "AF", a.situacao ?? "", data(a.ini), data(a.retorno), !a.ativo ? "Cancelado" : a.retorno && a.retorno <= hoje ? "Encerrado" : "Em aberto"]) },
+    { nome: "Atestados", cab: ["Matrícula", "Nome completo", "Início", "Fim"], linhas: porMat(st.atestados).map((a) => [...pessoa(a.mat), data(a.ini), data(a.fim)]) },
+    { nome: "Lançamentos (totais)", topo: ["Totais por código dos lançamentos que estão no aparelho: completos nos últimos 100 dias; antes disso, só faltas e folgas. Para outros períodos, use o Relatório FOPAG."], cab: ["Matrícula", "Nome completo", ...cods, "Total"], linhas: cols.filter((c) => tot.has(c.mat)).map((c) => { const x = tot.get(c.mat)!; return [...pessoa(c.mat), ...cods.map((k) => x[k] ?? 0), Object.values(x).reduce((a, b) => a + b, 0)]; }) },
+    { nome: "Acompanhamentos", cab: ["Matrícula", "Nome completo", "Lote", "Faltas em", "Situação", "Motivo do encerramento"], linhas: porMat(casos).map((k) => { const f = fichaDe(st, k.key); return [...pessoa(k.mat), rotLote(k.lote), k.datas.map(data).join(", "), f.status === "FINALIZADO" ? "Finalizado" : "Em aberto", f.status === "FINALIZADO" ? motivoFinalDe(f) ?? "" : ""]; }) },
+    { nome: "Reembolsos", cab: ["Matrícula", "Nome completo", "Nº", "Data", "Lote", "Motivo", "Situação", "Solicitante"], linhas: porMat(st.reemb).map((r) => [...pessoa(r.mat), r.num, data(r.data), rotLote(r.lote), r.motivo, ST_REEMB[r.status]?.t ?? r.status, quem(r.enc)]) },
+    { nome: "Cartão de ponto", cab: ["Matrícula", "Nome completo", "Competência", "Lote", "Situação", "Na relação do mês", "Pendência", "Entregue em"], linhas: porMat(cartoes).map((k) => [...pessoa(k.mat), rotCartao(k.comp), rotLote(k.lote), ROT_CARTAO[sitCartao(k, hoje)].t, k.fora ? "Não" : "Sim", k.pend ?? "", k.entregue ? fmtEm(k.entregue.em) : ""]) },
+  ];
+  const capa: AbaPlanilha = { nome: "Resumo", topo: ["Relatório completo de colaboradores", RODAPE(u), `${cols.length} cadastrados: ${cols.filter((c) => c.ativo).length} ativos e ${cols.filter((c) => !c.ativo).length} inativos`, "Contém dados pessoais: uso interno do RH."], cab: ["Aba", "Linhas"], linhas: abas.map((a) => [a.nome, a.linhas.length]) };
+  return { blob: await planilha([capa, ...abas]), n: cols.length };
 }

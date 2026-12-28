@@ -3,22 +3,13 @@
 import {
   type Relatorio, type TipoImport, DSEM, IMPORTADORES, ORDEM_IMPORT, analisarPlanilha, codigoFixo, codigoRel, competencias, diaSemana, diasEntre, est, fmt, fmtEm, fmtL, lerCodigoRel, lote as acharLote, nomeU, periodoRelOk, pessoasPeriodo, validarRelatorio, vermelho,
 } from "@limpebras/domain";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Abas, Area, Aviso, Button, Cartao, Cod, Data, Escolha, Etiqueta, Marca, Tabela, Texto, Titulo, abrirJanela } from "@/components/ui";
+import { useEffect, useMemo, useState } from "react";
+import { Abas, Area, Arquivo, Aviso, Button, Cartao, Cod, Data, Escolha, Etiqueta, Marca, Tabela, Texto, Titulo, abrirJanela } from "@/components/ui";
 import { baixar, gerarExcel, lerExcel, lerMarcaPdf, pdfBranco, planilhaParaTexto } from "@/lib/exportar";
 import { agir, avisar } from "@/lib/loja";
 import { mostrarCodigo } from "./rh";
 import { type Tela, compAtual, mudar, opcoesComp, opcoesLote } from "./comum";
 
-function Arquivo({ rotulo, aceita, onArquivo }: { rotulo: string; aceita: string; onArquivo: (f: File) => void }) {
-  const ref = useRef<HTMLInputElement>(null);
-  return (
-    <>
-      <input ref={ref} type="file" hidden accept={aceita} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) f.size > 15 * 1048576 ? avisar("Arquivo maior que 15 MB.", "bad") : onArquivo(f); }} />
-      <Button variant="secondary" onPress={() => ref.current?.click()}>{rotulo}</Button>
-    </>
-  );
-}
 
 export function Importacao(t: Tela) {
   const aba = t.rota.p.aba || "cadastros";

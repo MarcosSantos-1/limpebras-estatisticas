@@ -8,7 +8,8 @@ import { CalendarDays as IcCal, CheckCircle2, PartyPopper as IcFesta, Search, Su
 import { Aviso, Button, Cartao, Cod, Data, Escolha, EscolhaFolha, Etiqueta, Filtros, Hora, Indicadores, Marca, Tabela, Texto, Titulo, abrirJanela, campoMotivo } from "@/components/ui";
 import { agir, avisar } from "@/lib/loja";
 import { ir } from "@/lib/rota";
-import { MarcaAlerta, CartaoAlertas, HistoricoDia, SemAcesso, SemLote, SeletorLote, Status, type Tela, TiraDias, compAtual, loteDaRota, mudar, opcoesComp, opcoesLote, opcoesUsuarios, orientadorDe, resumoAlertas } from "./comum";
+import { CartaoExperiencia } from "./folha";
+import { MarcaAlerta, CartaoAlertas, HistoricoDia, FiltroResponsaveis, SemAcesso, SemLote, SeletorLote, respondeu, Status, type Tela, TiraDias, compAtual, loteDaRota, mudar, opcoesComp, opcoesLote, opcoesUsuarios, orientadorDe, resumoAlertas } from "./comum";
 
 const primeiro = (nome: string) => nome.split(" ")[0];
 const saudacao = () => {
@@ -50,6 +51,7 @@ export function PainelOrientador(t: Tela) {
         </div>
         <Button size="lg" variant="secondary" className="mt-4 w-full sm:w-auto" icone={Sun} onPress={() => abrir(hoje)}>Preencher estatística de hoje</Button>
       </section>
+      <CartaoExperiencia t={t} v="f-exper" />
       <Cartao titulo="Pendências">
         <Tabela
           vazio="Nenhuma pendência até hoje."
@@ -272,11 +274,13 @@ function FormDia({ st, u, hoje, rota, ordem, L, d, lotes }: Tela & { L: Lote; d:
 export function Mes(t: Tela) {
   const { st, u, hoje, rota, ordem } = t;
   const orientador = rota.v === "f-grade";
-  const lotes = orientador ? lotesFiscal(st, u, hoje) : u.perfil === "RH" || consultaGer(u) ? st.lotes : lotesEnc(st, u, hoje);
-  if (!lotes.length) return <SemLote />;
-  const L = loteDaRota(rota, [...lotes].sort((a, b) => a.id.localeCompare(b.id)))!;
+  const tudo = !orientador && (u.perfil === "RH" || consultaGer(u));
+  const base = orientador ? lotesFiscal(st, u, hoje) : tudo ? st.lotes : lotesEnc(st, u, hoje);
+  if (!base.length) return <SemLote />;
   const comp = rota.p.comp || compAtual(hoje);
   const dias = diasComp(comp, hoje);
+  const lotes = tudo ? base.filter((l) => respondeu(l, dias, rota.p)) : base;
+  const L = loteDaRota(rota, [...lotes].sort((a, b) => a.id.localeCompare(b.id))) ?? base[0]!;
   const conf = u.perfil === "RH" ? "r-conferir" : consultaGer(u) ? "s-conferir" : "e-conferir";
   const abrir = (d: string) => {
     if (d > hoje) return null;
@@ -288,6 +292,7 @@ export function Mes(t: Tela) {
     <>
       <Titulo sub={orientador ? "Toque no dia para abrir o preenchimento." : "Toque no dia para abrir a estatística enviada (consulta)."}>Estatística do mês</Titulo>
       <Filtros>
+        {tudo && <FiltroResponsaveis t={t} />}
         <SeletorLote t={t} lotes={lotes} atual={L.id} />
         <Escolha rotulo="Competência" valor={comp} opcoes={opcoesComp(hoje)} onChange={(v) => mudar(rota, { comp: v })} />
       </Filtros>
@@ -543,6 +548,7 @@ export function PainelEncarregado(t: Tela) {
         <Escolha rotulo="Orientador" vazio="Todos os orientadores" valor={f.fiscal ?? ""} opcoes={opcoesUsuarios(fiscais)} onChange={(v) => mudar(rota, { fiscal: v })} />
       </Filtros>
       <Indicadores itens={[["Aguardando sua aprovação", itens.length, itens.length > 0], ["Dias pendentes", tot.pend], ["Devolvidas", tot.dev], ["Com o RH", tot.rh]]} />
+      {u.perfil === "ENCARREGADO" && <CartaoExperiencia t={t} v={lotesFiscal(st, u, hoje).length ? "f-exper" : "e-exper"} />}
       <Cartao titulo="Aguardando sua aprovação" acao={<Button size="sm" variant="secondary" onPress={() => ir("e-aprovar")}>Abrir aprovações</Button>}>
         <ListaDias t={t} lista={itens} conferir="e-conferir" />
       </Cartao>

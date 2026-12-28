@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  type Feriado, type Perfil, type Usuario, DSEM_L, ROT_PERFIL, addDias, buscaCasa, casosConsecutivos, cmpUsuario, ehAdmin, ehIntocavel, competencias, cmpPessoa, colab, colabsLote, consultaGer, coordResp, diaSemana, fichaDe, fmtEm, fmtL, lotesEnc, lotesFiscal, nomeU, presencaPorLote, resumoDias, situacaoLote, statusDia,
+  type Feriado, type Perfil, type Usuario, DSEM_L, ROT_PERFIL, addDias, buscaCasa, casosConsecutivos, cmpUsuario, ehAdmin, ehIntocavel, competencias, cmpPessoa, colab, colabsLote, consultaGer, coordResp, diaSemana, fichaDe, fmtEm, fmtL, lotesEnc, lotesFiscal, noPeriodo, nomeU, presencaPorLote, resumoDias, situacaoLote, statusDia,
 } from "@limpebras/domain";
 import { useMemo, useState } from "react";
 import { Ban, Copy, Eye, KeyRound, ListChecks as IcLista, LockOpen, RotateCcw, Search, ShieldCheck, Unlock } from "lucide-react";
@@ -11,13 +11,15 @@ import { type CodigoGerado, CodigosGerados } from "@/components/codigos";
 import { agir, atualizar, avisar, pedir } from "@/lib/loja";
 import { ir } from "@/lib/rota";
 import { ListaDias } from "./campo";
+import { CartaoExperiencia } from "./folha";
 import { type Tela, compAtual, mudar, opcoesComp, opcoesLote, opcoesUsuarios } from "./comum";
 
 export function PainelRH(t: Tela) {
   const { st, u, hoje } = t;
   const comp = compAtual(hoje);
   const linhas = useMemo(() => st.lotes.map((L) => ({ L, r: resumoDias(st, L, comp, hoje), s: statusDia(st, L.id, hoje, hoje) })).sort((a, b) => a.L.id.localeCompare(b.L.id)), [st]);
-  const enviaram = linhas.filter((x) => ["ENVIADA", "AGUARDANDO_RH", "FINALIZADA"].includes(x.s)).length;
+  const doLote = linhas.filter((x) => !x.L.dir);
+  const enviaram = doLote.filter((x) => ["ENVIADA", "AGUARDANDO_RH", "FINALIZADA"].includes(x.s)).length;
   const aguard = linhas.reduce((n, x) => n + x.r.aguardRH, 0);
   const dev = linhas.reduce((n, x) => n + x.r.dev, 0);
   const abertos = useMemo(() => casosConsecutivos(st).filter((c) => fichaDe(st, c.key).status !== "FINALIZADO").length, [st]);
@@ -25,13 +27,18 @@ export function PainelRH(t: Tela) {
   const tentativas = st.audit.filter((a) => a.acao.startsWith("Tentativa de lançamento")).length;
   const semLote = st.colab.filter((c) => c.ativo && !c.lote).length;
   const pres = presencaPorLote(st, comp, hoje);
+  const [cAtual, cAnt] = [competencias(hoje).at(-1)!, competencias(hoje).at(-2)];
+  const mov = (k: "admissao" | "desligado") => (
+    <span key={k}>{noPeriodo(st, k, cAtual.ini, cAtual.fim).length}<span className="block text-xs font-normal text-muted">anterior: {cAnt ? noPeriodo(st, k, cAnt.ini, cAnt.fim).length : "—"}</span></span>
+  );
   const notifs = st.notif.filter((n) => n.para === u.mat).slice(-5).reverse();
   return (
     <>
       <Titulo sub={`Competência ${opcoesComp(hoje)[0]!.rotulo} · visão de todos os lotes`} acao={<Button onPress={() => ir("r-aprovar")}>Ir para aprovações</Button>}>Painel do RH</Titulo>
-      <Indicadores itens={[["Lotes", st.lotes.length], ["Colaboradores ativos", st.colab.filter((c) => c.ativo).length], ["Lotes que enviaram hoje", `${enviaram} / ${st.lotes.length}`], ["Aguardando RH", aguard, aguard > 0], ["Devolvidas", dev], ["Tentativas em férias", tentativas, tentativas > 0], ["Acompanhamentos abertos", abertos, abertos > 0], ["Reembolsos com o RH", rr, rr > 0]]} />
+      <Indicadores itens={[["Lotes", doLote.length], ["Colaboradores ativos", st.colab.filter((c) => c.ativo).length], ["Lotes que enviaram hoje", `${enviaram} / ${doLote.length}`], ["Aguardando RH", aguard, aguard > 0], ["Devolvidas", dev], ["Tentativas em férias", tentativas, tentativas > 0], ["Acompanhamentos abertos", abertos, abertos > 0], ["Reembolsos com o RH", rr, rr > 0], ["Admitidos na competência", mov("admissao")], ["Desligados na competência", mov("desligado")]]} />
+      <CartaoExperiencia t={t} v="r-exper" />
       {semLote > 0 && (
-        <Aviso tom="alerta">{semLote} colaboradores ativos estão sem lote e não entram na estatística. <button className="underline" onClick={() => ir("r-colab", { lote: "sem" })}>Ver e corrigir</button></Aviso>
+        <Aviso tom="alerta">{semLote} colaboradores ativos estão sem lote e não entram na estatística. <button className="underline" onClick={() => ir("r-colab", { lote: "sem" })}>Ver e corrigir</button> ou <button className="underline" onClick={() => ir("r-direc")}>direcionar a um Coordenador</button></Aviso>
       )}
       <Cartao titulo="Pendências por lote">
         <Tabela
@@ -90,7 +97,8 @@ export function Colaboradores(t: Tela) {
       titulo: `Editar ${c.mat} · ${c.nome}`,
       campos: [
         { k: "cargo", tipo: "texto", rotulo: "Cargo (conforme folha)", inicial: c.cargo },
-        { k: "lote", tipo: "escolha", rotulo: "Lote", vazio: "Sem lote", inicial: c.lote, opcoes: opcoesLote(st.lotes) },
+        { k: "lote", tipo: "escolha", rotulo: "Lote", vazio: "Sem lote", inicial: c.lote, opcoes: opcoesLote(st.lotes.filter((l) => !l.dir || l.id === c.lote)) },
+        { k: "inicioLote", tipo: "data", rotulo: "Se mudar de lote: a partir de quando (aceita data futura)", inicial: t.hoje },
         { k: "admissao", tipo: "data", rotulo: "Admissão (o preenchimento começa nesta data)", inicial: c.admissao },
         { k: "sit", tipo: "escolha", rotulo: "Situação", inicial: c.desligado ? "D" : c.ativo ? "1" : "0", opcoes: [{ id: "1", rotulo: "Ativo" }, { id: "D", rotulo: "Desligado (sai do lote quando os dias forem enviados)" }, { id: "0", rotulo: "Inativo (mantém o histórico)" }] },
         { k: "desligado", tipo: "data", rotulo: "Se desligado: último dia (em branco = hoje)", inicial: c.desligado },
@@ -100,13 +108,13 @@ export function Colaboradores(t: Tela) {
       aoConfirmar: (v) => {
         // Data de desligamento nova vale mesmo se a situação ficou em "Ativo".
         const sai = v.sit === "D" || (!!v.desligado && v.desligado !== (c.desligado ?? ""));
-        return agir({ tipo: "colab.editar", mat, cargo: v.cargo!.trim(), lote: v.lote!, admissao: v.admissao, ativo: sai ? c.ativo : v.sit === "1", desligado: sai ? v.desligado || t.hoje : "", motivo: v.motivo! });
+        return agir({ tipo: "colab.editar", mat, cargo: v.cargo!.trim(), lote: v.lote!, ...(v.lote !== c.lote ? { inicioLote: v.inicioLote } : {}), admissao: v.admissao, ativo: sai ? c.ativo : v.sit === "1", desligado: sai ? v.desligado || t.hoje : "", motivo: v.motivo! });
       },
     });
   };
   return (
     <>
-      <Titulo sub="Cadastro mestre. Toda alteração pede motivo e fica na auditoria." acao={<Button variant="secondary" onPress={() => ir("r-import", { tipo: "colab" })}>Importar planilha</Button>}>Colaboradores</Titulo>
+      <Titulo sub="Cadastro mestre. Toda alteração pede motivo e fica na auditoria." acao={<div className="flex flex-wrap gap-2"><Button variant="secondary" onPress={() => ir("r-import", { tipo: "colab" })}>Importar planilha</Button><Button variant="danger-soft" onPress={() => ir("r-excluir")}>Excluir cadastros</Button></div>}>Colaboradores</Titulo>
       <Filtros>
         <Texto rotulo="Buscar por nome ou matrícula" valor={q} onChange={setQ} icone={Search} />
         <Escolha rotulo="Lote" vazio="Todos os lotes" valor={filtro} opcoes={[{ id: "sem", rotulo: "Sem lote" }, ...opcoesLote(st.lotes)]} onChange={(v) => mudar(rota, { lote: v })} />
@@ -125,7 +133,8 @@ export function Colaboradores(t: Tela) {
 
 export function Lotes(t: Tela) {
   const { st } = t;
-  const lotes = [...st.lotes].sort((a, b) => a.id.localeCompare(b.id));
+  const lotes = st.lotes.filter((l) => !l.dir).sort((a, b) => a.id.localeCompare(b.id));
+  const semEnc = lotes.filter((l) => !l.enc);
   const sem = lotes.filter((L) => !coordResp(st, L));
   const coords = st.usuarios.filter((u) => u.perfil === "SUPERVISOR" && u.ativo);
   const coordenador = (id?: string) => {
@@ -149,16 +158,24 @@ export function Lotes(t: Tela) {
       campos: [
         { k: "fiscal", tipo: "escolha", rotulo: "Orientador", inicial: L.fiscal, opcoes: opcoesUsuarios(st.usuarios.filter((u) => u.perfil === "FISCAL" && u.ativo)) },
         { k: "enc", tipo: "escolha", rotulo: "Encarregado", inicial: L.enc, vazio: "Sem encarregado", opcoes: opcoesUsuarios(st.usuarios.filter((u) => u.perfil === "ENCARREGADO" && u.ativo)) },
+        { k: "inicio", tipo: "data", rotulo: "Vale a partir de", inicial: t.hoje, max: t.hoje },
         campoMotivo(),
       ],
       ok: "Salvar",
-      aoConfirmar: (v) => agir({ tipo: "lote.responsaveis", id: L.id, fiscal: v.fiscal!, enc: v.enc!, motivo: v.motivo! }),
+      aoConfirmar: (v) => agir({ tipo: "lote.responsaveis", id: L.id, fiscal: v.fiscal!, enc: v.enc!, inicio: v.inicio, motivo: v.motivo! }),
     });
   };
   return (
     <>
       <Titulo sub="Estatística: orientador → encarregado → RH (sem encarregado: Coordenador responsável). Reembolso: encarregado → Coordenador → RH." acao={<Button variant="secondary" onPress={() => coordenador()}>Coordenador de vários lotes</Button>}>Lotes e equipes</Titulo>
       {sem.length > 0 && <Aviso tom="alerta">{sem.length} lote(s) sem Coordenador responsável válido ({sem.map((l) => l.id).join(", ")}). O envio fica bloqueado até o RH definir.</Aviso>}
+      <Cartao titulo={`Lotes sem encarregado: Coordenador responsável (${semEnc.length})`}>
+        <Tabela
+          vazio="Todos os lotes têm encarregado."
+          cab={["Lote", "Nome", "Orientador", "Coordenador responsável", ""]}
+          linhas={semEnc.map((L) => ({ key: L.id, cel: [L.id, L.nome, nomeU(st, L.fiscal), coordResp(st, L) ? nomeU(st, L.coord) : <Etiqueta key="c" tom="bad">não definido</Etiqueta>, <Button key="b" size="sm" variant="secondary" onPress={() => coordenador(L.id)}>Escolher Coordenador</Button>] }))}
+        />
+      </Cartao>
       <Cartao titulo={`${lotes.length} lotes`}>
         <Tabela
           cab={["Lote", "Nome", "Orientador", "Encarregado", "Coordenador", "Colab.", "Situação", ""]}

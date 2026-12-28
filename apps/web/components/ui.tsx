@@ -8,7 +8,7 @@ import { parseDate, parseTime } from "@internationalized/date";
 import { type Tom, buscaCasa, codigo, type Estado } from "@limpebras/domain";
 import {
   AlertTriangle, ArrowLeft, BarChart3, Bell, CalendarCheck, CalendarDays, Check, CheckCheck, CheckCircle2, ChevronDown, ClipboardCheck, Clock, Copy, Download, ExternalLink, Eye, FileSpreadsheet, FileText, History, Hourglass, Info, KeyRound, Loader2, Lock, LogIn, LogOut, type LucideIcon,
-  MailCheck, MapPin, Megaphone, MessageSquare, Pencil, PartyPopper, Paperclip, Phone, Plus, Receipt, RefreshCw, Save, Search, Send, ShieldAlert, Smartphone, Sparkles, Trash2, TreePalm, Undo2, Unlock, UserCog, Users, X, XCircle, Inbox,
+  MailCheck, MapPin, Megaphone, MessageSquare, Pencil, PartyPopper, Paperclip, Phone, Plus, Receipt, RefreshCw, Save, Search, Send, ShieldAlert, Smartphone, Trash2, TreePalm, Undo2, Unlock, UserCog, Users, X, XCircle, Inbox,
 } from "lucide-react";
 import { Children, isValidElement, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -45,6 +45,8 @@ const TEMAS: [RegExp, LucideIcon][] = [
   [/tentar de novo|trocar|atualizar/, RefreshCw],
   [/sair/, LogOut],
   [/entrar/, LogIn],
+  [/cart[ãa]o|entregas|em atraso/, Clock],
+  [/vencimento|experi[êe]ncia|per[íi]odo/, CalendarCheck],
   [/reembolso|solicita/, Receipt],
   [/colaborador|equipe|destinat|usu[áa]rio|pessoa/, Users],
   [/lote/, MapPin],
@@ -293,6 +295,18 @@ export function Area({ rotulo, valor, onChange, linhas = 3, dica }: { rotulo: st
   );
 }
 
+/** Botão que abre um arquivo do aparelho (até 15 MB). */
+export function Arquivo({ rotulo, aceita, onArquivo }: { rotulo: string; aceita: string; onArquivo: (f: File) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [grande, setGrande] = useState(false);
+  return (
+    <>
+      <input ref={ref} type="file" hidden accept={aceita} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; setGrande(f.size > 15 * 1048576); if (f.size <= 15 * 1048576) onArquivo(f); }} />
+      <Button variant="secondary" onPress={() => ref.current?.click()}>{rotulo}</Button>
+      {grande && <span className="msg-erro" role="alert">Arquivo maior que 15 MB.</span>}
+    </>
+  );
+}
 export function Marca({ rotulo, marcado, onChange, desativado, children }: { rotulo?: string; marcado: boolean; onChange: (v: boolean) => void; desativado?: boolean; children?: ReactNode }) {
   return (
     <label className="marca-campo">
@@ -324,7 +338,7 @@ export function Cod({ st, cod }: { st: Estado; cod?: string }) {
 }
 
 export const Cartao = ({ titulo, acao, children, className = "", icone }: { titulo?: ReactNode; acao?: ReactNode; children: ReactNode; className?: string; icone?: LucideIcon }) => {
-  const Ic = icone ?? (typeof titulo === "string" ? (iconeDe(titulo) ?? Sparkles) : Sparkles);
+  const Ic = icone ?? (typeof titulo === "string" ? (iconeDe(titulo) ?? FileText) : FileText);
   return (
     <section className={`card ${className}`}>
       {(titulo || acao) && (

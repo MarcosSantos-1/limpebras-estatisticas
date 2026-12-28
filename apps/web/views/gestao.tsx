@@ -1,12 +1,13 @@
 "use client";
 
 import {
-  type Reembolso, type StatusReemb, DSEM, OPC_CONTATO, ROT_ALERTA, ST_REEMB, TEXTO_CONSEC_RH, alertasDia, casosConsecutivos, colab, colabsLote, compDe, coordResp, diaSemana, fichaDe, fmt, fmtEm, fmtL, lote as acharLote, type Lote, lotesCoordResp, lotesEnc, motivoFinalDe, nomeU,
+  type Reembolso, type StatusReemb, DSEM, OPC_CONTATO, ROT_ALERTA, ST_REEMB, TEXTO_CONSEC_RH, alertasDia, casosConsecutivos, colab, colabsLote, compDe, coordResp, diaSemana, fichaDe, fmt, fmtEm, fmtL, lote as acharLote, type Lote, lotesCoordResp, lotesEnc, lotesFiscal, motivoFinalDe, nomeU,
 } from "@limpebras/domain";
 import { useMemo, useState } from "react";
 import { Abas, Aviso, BuscaPessoa, Button, Cartao, Data, Escolha, Etiqueta, Filtros, Indicadores, Tabela, Texto, Titulo, abrirJanela, campoMotivo } from "@/components/ui";
 import { agir } from "@/lib/loja";
 import { ir } from "@/lib/rota";
+import { CartaoExperiencia } from "./folha";
 import { fila } from "./campo";
 import { Status, type Tela, compAtual, mudar, opcoesComp, opcoesLote, opcoesUsuarios, resumoAlertas } from "./comum";
 
@@ -32,7 +33,8 @@ export function PainelGerencial(t: Tela) {
   for (const x of lista) for (const a of x.a) por[a.tipo] = (por[a.tipo] ?? 0) + 1;
   const ger = u.perfil === "GERENCIA";
   const pend = st.reemb.filter((r) => r.status === "ENVIADA" && (ger || coordResp(st, acharLote(st, r.lote)) === u.mat)).length;
-  const sem = lotesCoordResp(st, u);
+  const sem = lotesCoordResp(st, u).filter((l) => !l.dir);
+  const meus = lotesFiscal(st, u, hoje).filter((l) => l.dir && colabsLote(st, l.id).length);
   const filaSem = sem.length ? fila(t, {}) : [];
   return (
     <>
@@ -43,6 +45,12 @@ export function PainelGerencial(t: Tela) {
         <Button onPress={() => ir("s-analise", rota.p)}>Analisar dias com alertas ({lista.length})</Button>
         <Button variant="secondary" onPress={() => ir("s-reemb")}>Reembolsos ({pend})</Button>
       </div>
+      <CartaoExperiencia t={t} v="s-exper" />
+      {meus.length > 0 && (
+        <Cartao titulo="Colaboradores direcionados a você" acao={<Button size="sm" onPress={() => ir("f-preencher")}>Preencher</Button>}>
+          <p className="text-sm text-muted">{meus.reduce((n, l) => n + colabsLote(st, l.id).length, 0)} colaborador(es) sem orientador e sem encarregado. Você preenche a estatística e envia direto ao RH.</p>
+        </Cartao>
+      )}
       {sem.length > 0 && (
         <Cartao titulo={`Lotes sem encarregado · aguardando você (${filaSem.length})`} acao={<Button size="sm" onPress={() => ir("s-aprovar")}>Abrir</Button>}>
           <p className="text-sm text-muted">Você é o Coordenador responsável: a estatística destes lotes chega a você e segue ao RH.</p>
